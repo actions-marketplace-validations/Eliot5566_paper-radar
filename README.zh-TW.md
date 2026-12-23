@@ -2,38 +2,33 @@
 
 # ◎ Paper Radar 論文雷達
 
-**arXiv 每個工作日約有 1,500 篇新論文。Paper Radar 告訴你該讀哪幾篇，以及為什麼。**
+**給你和你的 coding agent 的每日論文雷達。** 它讀完每一篇 arXiv 新論文（每個工作日約 1,500 篇），只留下符合你用白話寫的興趣的那幾篇，並說明理由。讀完整個 arXiv 一天約 $0.06；直接問 agent 則完全不需要金鑰。
 
-[![GitHub stars](https://img.shields.io/github/stars/Eliot5566/paper-radar?style=social)](https://github.com/Eliot5566/paper-radar/stargazers) [![Latest release](https://img.shields.io/github/v/release/Eliot5566/paper-radar)](https://github.com/Eliot5566/paper-radar/releases) [![CI](https://github.com/Eliot5566/paper-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/Eliot5566/paper-radar/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-
-直接問你的 coding agent、訂閱免費的每日 feed，或用 GitHub Actions 跑自己的雷達。它讀 arXiv、bioRxiv、PubMed 和任何 RSS，依你用白話寫的每個興趣給每篇論文打分。
+[![GitHub stars](https://img.shields.io/github/stars/Eliot5566/paper-radar?style=social)](https://github.com/Eliot5566/paper-radar/stargazers) [![PyPI](https://img.shields.io/pypi/v/paper-radar)](https://pypi.org/project/paper-radar/) [![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.Eliot5566%2Fpaper--radar-6366F1)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Eliot5566/paper-radar) [![Agent skills](https://img.shields.io/badge/Agent_skills-Claude_Code_·_Codex-D97757)](docs/mcp.md#the-skills) [![CI](https://github.com/Eliot5566/paper-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/Eliot5566/paper-radar/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>
 
-**在 Codex 或 Claude Code 裡直接問**，不需要金鑰：
-
 ```sh
-codex mcp add paper-radar -- uvx --from paper-radar paper-radar mcp
-# 或：claude plugin marketplace add Eliot5566/paper-radar && claude plugin install paper-radar@paper-radar
+npx skills add Eliot5566/paper-radar                                    # 任何支援 skill 的 agent
+codex mcp add paper-radar -- uvx --from paper-radar paper-radar mcp     # Codex
+claude plugin marketplace add Eliot5566/paper-radar && claude plugin install paper-radar@paper-radar  # Claude Code
 ```
 
-接著問「今天 LLM agents 有哪些必讀論文？」或「這五個連結裡，讀書會該報哪兩篇？」（[運作方式](docs/mcp.md)）
+接著問：「今天 LLM agents 有哪些必讀論文？」·「幫這段摘要找相關研究。」·「這五個連結裡，讀書會該報哪兩篇？」
 
 <img src="docs/demo-agent.gif" width="720" alt="A coding agent asks Paper Radar for today's must-read papers on LLM agents">
 
 <sub>2026-12-16 公開 Agents 雷達的真實精選，即 `radar_today` 工具回傳的內容。由 `scripts/make_demo_gif.py` 產生。</sub>
 
-<div align="center">
+**實測結果**
 
-<img src="docs/demo.png" width="720" alt="Paper Radar 每日頁面">
-
-<sub>真實執行結果：Jev 在 5 秒內讀完 50 篇當日 arXiv 新論文，花費 $0.002。沒有金鑰也可以用 <code>paper-radar demo</code> 看到同樣的頁面。</sub>
+| 測試 | 結果 |
+|---|---|
+| 篩選 4 份沒見過的 Cochrane 系統性回顧，共 19,447 筆紀錄 | 保留了審查者納入研究的 **96.9%**，省下 **78%** 的閱讀量，花費 $0.60（門檻依每份回顧調整；事先固定門檻時為保留 99.2%、省下 44%） |
+| 讀完一個工作日的整個 arXiv，約 1,500 篇 | 約 **$0.06**，每個判斷都有紀錄 |
+| 七個公開雷達，每個工作日更新 | 免費的[每日頁面](https://eliot5566.github.io/paper-radar/public/)、[每週精選](https://eliot5566.github.io/paper-radar/public/agents/weekly.html)與 RSS，不用帳號 |
 
 **[每日 feed](https://eliot5566.github.io/paper-radar/public/)** · **[在瀏覽器試用](https://eliot5566.github.io/paper-radar/try/?lang=zh)** · **[跑自己的雷達](docs/claude-quickstart.zh-TW.md)** · [English](README.md)
-
-</div>
-
-> **已更名：** 本專案原名 `JEV-Paper-Radar`。舊的 RSS 網址在改名後失效，請改訂閱 [eliot5566.github.io/paper-radar/public/](https://eliot5566.github.io/paper-radar/public/)。
 
 | 我想要… | 從這裡開始 | 需要什麼 |
 |---|---|---|
@@ -42,6 +37,8 @@ codex mcp add paper-radar -- uvx --from paper-radar paper-radar mcp
 | 每天產生自己的頁面與 RSS | [Claude API 入門教學](docs/claude-quickstart.zh-TW.md) · [English guide](docs/claude-quickstart.md) · [可 Fork 範例](https://github.com/Eliot5566/paper-radar-claude-example) | 一個 fork 加一把 API 金鑰（Claude、Gemini、Jev 或 OpenRouter） |
 | 在 Claude 對話裡排序論文 | [技能 ZIP 0.2.0](https://github.com/Eliot5566/paper-radar/releases/download/claude-skill-v0.2.0/paper-radar-claude-v0.2.0.zip) · [安裝教學](docs/claude-install.md#繁體中文) · [用兩個真實連結試一次](docs/first-run.md#繁體中文) | Claude 方案；不需 pip、CSV 或額外模型 API 金鑰 |
 | 安裝前先看成品 | [瀏覽器範例](https://eliot5566.github.io/paper-radar/try/?lang=zh) · [English](https://eliot5566.github.io/paper-radar/try/) · [真實論文實測](https://eliot5566.github.io/paper-radar/try/real/) | 什麼都不用 |
+
+> **已更名：** 本專案原名 `JEV-Paper-Radar`。舊的 RSS 網址在改名後失效，請改訂閱 [eliot5566.github.io/paper-radar/public/](https://eliot5566.github.io/paper-radar/public/)。
 
 <sub>技能在允許連線或有 Claude 網頁工具時取得公開標題與摘要，仍使用對話額度。Claude 分數是自述的未校準數字，[初步觀察與限制](docs/claude-calibration.md)在此。試用過了嗎？歡迎[回報首次使用經驗](https://github.com/Eliot5566/paper-radar/issues/new?template=first-run.yml)，成功與卡住都歡迎。</sub>
 
@@ -57,6 +54,8 @@ Paper Radar 的做法：每一篇新論文都依照你用白話寫的興趣逐�
 
 這裡每個工作日都會自動更新一份公開雷達，不需要金鑰就能看到真實輸出：
 **https://eliot5566.github.io/paper-radar/public/** （[RSS](https://eliot5566.github.io/paper-radar/public/feed.xml)）
+
+覺得每天太多？每個雷達也有**每週精選**頁，整理當週最好的十篇：`…/<雷達>/weekly.html`，RSS 在 `weekly.xml`。例如 [Agents 本週精選](https://eliot5566.github.io/paper-radar/public/agents/weekly.html)。
 
 它用的是刻意放寬的通用 AI 設定（`radar.public.toml`）。你自己的會窄得多，也有用得多。
 

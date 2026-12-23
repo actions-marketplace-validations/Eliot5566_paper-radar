@@ -16,7 +16,7 @@ from .jev import Backend, JevError
 from .models import Paper
 from .notify import send_all
 from .questions import build_questions, build_screening_questions
-from .render import day_stats, render_archive, render_day, render_feed
+from .render import day_stats, iso_week, render_archive, render_day, render_feed, render_week, week_picks
 from .scoring import Decision, decide
 from .screening import MANUAL, ScreenDecision, format_prisma, prisma_counts, screen
 from .sources import Getter, collect
@@ -246,7 +246,32 @@ def rebuild_site(config: Config, store: Store, *, mock: bool = False) -> list[st
         (site / "index.html").write_text(
             render_day(config, "No runs yet", [], empty_stats, mock=mock, notice=notice), encoding="utf-8"
         )
-    (site / "archive.html").write_text(render_archive(config, rows), encoding="utf-8")
+    # Weekly picks: one page per ISO week, plus weekly.html for the latest one.
+    by_week: dict[str, list[str]] = {}
+    for day in days:
+        by_week.setdefault(iso_week(day), []).append(day)
+    weeks = sorted(by_week)
+    judged = {day: stats["judged"] for day, stats in rows}
+    for week in weeks:
+        items = [(day, d) for day in by_week[week] for d in store.load_decisions(day)]
+        page = render_week(
+            config, week, items, judged=sum(judged[d] for d in by_week[week]), days=by_week[week],
+            top=config.output.weekly_top, weeks=weeks,
+        )
+        (site / f"week-{week}.html").write_text(page, encoding="utf-8")
+    weekly_items = [
+        (min(by_week[week]), d)
+        for week in reversed(weeks[-4:])
+        for _, d in week_picks([(day, d) for day in by_week[week] for d in store.load_decisions(day)], config.output.weekly_top)
+    ]
+    (site / "weekly.xml").write_text(
+        render_feed(config, weekly_items, name="weekly.xml", title=f"{config.title} · weekly picks"), encoding="utf-8"
+    )
+    if weeks:
+        (site / "weekly.html").write_text((site / f"week-{weeks[-1]}.html").read_text(encoding="utf-8"), encoding="utf-8")
+    else:
+        (site / "weekly.html").write_text((site / "index.html").read_text(encoding="utf-8"), encoding="utf-8")
+    (site / "archive.html").write_text(render_archive(config, rows, weeks), encoding="utf-8")
     (site / "feed.xml").write_text(render_feed(config, feed_items), encoding="utf-8")
     return days
 

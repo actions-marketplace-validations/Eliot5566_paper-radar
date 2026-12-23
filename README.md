@@ -3,38 +3,33 @@
 
 # ◎ Paper Radar
 
-**About 1,500 new papers reach arXiv every weekday. Paper Radar tells you which few to read, and why.**
+**A daily paper radar for you and your coding agent.** It reads every new arXiv paper (about 1,500 a weekday), keeps the few that match interests you wrote in plain English, and says why. Reading all of arXiv costs about $0.06 a day, and asking your agent needs no key at all.
 
-[![GitHub stars](https://img.shields.io/github/stars/Eliot5566/paper-radar?style=social)](https://github.com/Eliot5566/paper-radar/stargazers) [![Latest release](https://img.shields.io/github/v/release/Eliot5566/paper-radar)](https://github.com/Eliot5566/paper-radar/releases) [![CI](https://github.com/Eliot5566/paper-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/Eliot5566/paper-radar/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-
-Ask your coding agent, subscribe to a free daily feed, or run your own radar on GitHub Actions. It reads arXiv, bioRxiv, PubMed and any RSS feed, and gives every pick a score per interest you wrote in plain English.
+[![GitHub stars](https://img.shields.io/github/stars/Eliot5566/paper-radar?style=social)](https://github.com/Eliot5566/paper-radar/stargazers) [![PyPI](https://img.shields.io/pypi/v/paper-radar)](https://pypi.org/project/paper-radar/) [![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.Eliot5566%2Fpaper--radar-6366F1)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Eliot5566/paper-radar) [![Agent skills](https://img.shields.io/badge/Agent_skills-Claude_Code_·_Codex-D97757)](docs/mcp.md#the-skills) [![CI](https://github.com/Eliot5566/paper-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/Eliot5566/paper-radar/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>
 
-**Ask from Codex or Claude Code**, no key needed:
-
 ```sh
-codex mcp add paper-radar -- uvx --from paper-radar paper-radar mcp
-# or: claude plugin marketplace add Eliot5566/paper-radar && claude plugin install paper-radar@paper-radar
+npx skills add Eliot5566/paper-radar                                    # skills for any agent
+codex mcp add paper-radar -- uvx --from paper-radar paper-radar mcp     # Codex
+claude plugin marketplace add Eliot5566/paper-radar && claude plugin install paper-radar@paper-radar  # Claude Code
 ```
 
-Then ask *"What are today's must-read papers on LLM agents?"* or *"Which of these five links should my reading group present?"* ([how it works](docs/mcp.md))
+Then ask: *"What are today's must-read papers on LLM agents?"* · *"Find related work for this abstract."* · *"Which of these five links should our reading group present?"*
 
 <img src="docs/demo-agent.gif" width="720" alt="A coding agent asks Paper Radar for today's must-read papers on LLM agents">
 
 <sub>Real picks from the public Agents radar on 2026-12-16, as the `radar_today` tool returns them. Rebuilt by `scripts/make_demo_gif.py`.</sub>
 
-<div align="center">
+**Measured, not claimed**
 
-<img src="docs/demo.png" width="720" alt="Paper Radar daily page: 50 papers read, 12 shortlisted, 4 must-read">
-
-<sub>A real daily page: 50 new arXiv papers judged by Jev in 5 seconds for $0.002. No key? <code>paper-radar demo</code> shows the same page offline.</sub>
+| Test | Result |
+|---|---|
+| Screening 19,447 records from 4 Cochrane systematic reviews it had never seen | Kept **96.9%** of the studies the reviewers included and cut **78%** of the reading, for $0.60 (threshold tuned per review; fixed in advance: 99.2% kept, 44% cut) |
+| Reading all of arXiv on a weekday, about 1,500 papers | About **$0.06**, with every judgement and its cost logged in `data/` |
+| Seven public radars, every weekday | Free [daily pages](https://eliot5566.github.io/paper-radar/public/), [weekly picks](https://eliot5566.github.io/paper-radar/public/agents/weekly.html) and RSS, with no account |
 
 **[Daily feeds](https://eliot5566.github.io/paper-radar/public/)** · **[Try it in your browser](https://eliot5566.github.io/paper-radar/try/)** · **[Run your own radar](#quick-start-5-minutes-no-server)** · [繁體中文](README.zh-TW.md)
-
-</div>
-
-> **Moved:** this project was `JEV-Paper-Radar`. Old RSS feed links stopped working on the rename; the feeds are now at [eliot5566.github.io/paper-radar/public/](https://eliot5566.github.io/paper-radar/public/).
 
 | I want to… | Start here | What it needs |
 |---|---|---|
@@ -46,6 +41,8 @@ Then ask *"What are today's must-read papers on LLM agents?"* or *"Which of thes
 | See the output before installing | [Browser examples](https://eliot5566.github.io/paper-radar/try/) · [繁體中文](https://eliot5566.github.io/paper-radar/try/?lang=zh) · [Saved real-paper test](https://eliot5566.github.io/paper-radar/try/real/) | Nothing |
 
 <sub>The Claude skill retrieves public titles and abstracts when network access or Claude's web tools allow it, and normal plan usage applies. Claude scores are self-reported; see the [first-look limitations](docs/claude-calibration.md). Tried it? [Share first-run feedback](https://github.com/Eliot5566/paper-radar/issues/new?template=first-run.yml): successes and blockers are both welcome.</sub>
+
+> **Moved:** this project was `JEV-Paper-Radar`. Old RSS feed links stopped working on the rename; the feeds are now at [eliot5566.github.io/paper-radar/public/](https://eliot5566.github.io/paper-radar/public/).
 
 ---
 
@@ -82,6 +79,8 @@ Seven radars run here every weekday. Take the RSS link for your field — nothin
 | [Neuroscience](https://eliot5566.github.io/paper-radar/public/neuro/) | bioRxiv neuroscience + q-bio.NC |
 | [Clinical AI](https://eliot5566.github.io/paper-radar/public/clinical/) | PubMed — models evaluated on patients |
 | [Signal](https://eliot5566.github.io/paper-radar/public/signal/) | tech news, Reddit and Bluesky — with the retellings removed |
+
+Daily too much? Every radar also has a **weekly picks** page, the ten best of the week, at `…/<radar>/weekly.html`, with its own feed at `weekly.xml`. For example: [Agents this week](https://eliot5566.github.io/paper-radar/public/agents/weekly.html) · [RSS](https://eliot5566.github.io/paper-radar/public/agents/weekly.xml).
 
 Each is an ordinary config file in [`radars/`](radars). Fork the repo and yours will be narrower, and much more useful.
 

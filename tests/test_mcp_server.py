@@ -100,6 +100,18 @@ def test_radar_today_reads_a_real_rendered_feed(demo):
     assert relevances == sorted(relevances, reverse=True)
 
 
+def test_radar_week_reads_the_rendered_weekly_feed(demo):
+    weekly = (demo / "site" / "weekly.xml").read_text(encoding="utf-8")
+    asked = []
+    result = m.radar_week("agents", limit=4, fetch=lambda url: asked.append(url) or weekly)
+    assert asked == [m.DEFAULT_PUBLIC_BASE + "/agents/weekly.xml"]
+    assert result["week_of"] == "2026-12-15" and result["page"].endswith("/agents/weekly.html")
+    assert 0 < len(result["papers"]) <= 4 <= result["count"]
+    assert result["papers"][0]["band"] == "must_read" and result["papers"][0]["relevance"]
+    server = m.Server({"radar_week": lambda **kw: m.radar_week(fetch=lambda url: weekly, **kw)})
+    assert server.call({"name": "radar_week", "arguments": {"radar": "astrology"}})["isError"]
+
+
 def test_my_radar_and_label_paper(demo):
     config = str(demo / "radar.demo.toml")
     result = m.my_radar(config, limit=5)
@@ -165,6 +177,21 @@ def test_claude_code_plugin_and_skill_are_wired_to_this_server():
     assert front and front.group(1) == "paper-radar-today" and len(front.group(2)) <= 1024
     for tool in m.HANDLERS:
         assert f"`{tool}`" in skill
+
+
+def test_every_plugin_skill_is_well_formed_and_names_real_tools():
+    import re
+
+    skills = sorted((ROOT / "plugins/paper-radar/skills").glob("*/SKILL.md"))
+    assert {p.parent.name for p in skills} >= {"paper-radar-today", "related-work", "reading-list"}
+    for path in skills:
+        text = path.read_text(encoding="utf-8")
+        front = re.match(r"---\nname: (.+)\ndescription: (.+)\n---\n", text)
+        assert front and front.group(1) == path.parent.name, path
+        assert 0 < len(front.group(2)) <= 1024 and "<" not in front.group(2), path
+        named = set(re.findall(r"`([a-z_]+)`", text)) & {*m.HANDLERS, "search", "get_paper", "radar"}
+        assert named <= set(m.HANDLERS), (path, named - set(m.HANDLERS))
+        assert (path.parent / "agents/openai.yaml").is_file(), path
 
 
 def test_registry_listing_matches_the_package():

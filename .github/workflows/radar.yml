@@ -122,6 +122,10 @@ jobs:
             [ "$name" = "ai" ] && config="radar.public.toml"
             [ -f "$config" ] || { echo "!! no radar called $name"; continue; }
             paper-radar post -c "$config" --base-dir . || echo "!! posting $name failed"
+            # Fridays (UTC) also get the week's best, linking to the weekly page.
+            if [ "$(date -u +%u)" = "5" ]; then
+              paper-radar post -c "$config" --base-dir . --weekly || echo "!! weekly post for $name failed"
+            fi
           done
 
       - name: Build the feed directory

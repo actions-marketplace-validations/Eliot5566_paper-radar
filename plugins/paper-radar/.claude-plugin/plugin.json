@@ -2,7 +2,7 @@
   "name": "paper-radar",
   "displayName": "Paper Radar",
   "description": "Ask what to read today: public daily radars, arXiv/PubMed search and DOI lookup, with a reason for every pick.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": {
     "name": "Eliot5566",
     "url": "https://github.com/Eliot5566"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "paper-radar"
-version = "0.3.0"
+version = "0.4.0"
 description = "Read every new paper on arXiv, bioRxiv and PubMed each day and show you the few worth reading, with a reason for each. Runs on GitHub Actions or as an MCP server for Codex and Claude Code."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -131,6 +131,22 @@ def radar_today(radar: str = "ai", limit: int = 10, must_read_only: bool = False
             "note": "Scores are the radar's own judgements, published daily; the page shows the full list."}
 
 
+def radar_week(radar: str = "ai", limit: int = 10, fetch: Callable[[str], str] = _fetch_text) -> dict[str, Any]:
+    """The latest week's picks from a public radar's weekly.xml (see pipeline.rebuild_site)."""
+    if radar not in RADARS:
+        raise ValueError(f"unknown radar {radar!r}; choose one of: {', '.join(RADARS)}")
+    limit = _bounded(limit, "limit", 1, 50)
+    feed_url = f"{public_base()}/{radar}/weekly.xml"
+    items = parse_feed(fetch(feed_url))
+    # Each week's items carry that week's first run day as their date.
+    latest = max((i["date"] for i in items), default="")
+    picks = [i for i in items if i["date"] == latest]
+    return {"radar": radar, "title": RADARS[radar]["title"], "week_of": latest,
+            "page": f"{public_base()}/{radar}/weekly.html", "feed": feed_url,
+            "count": len(picks), "papers": picks[:limit],
+            "note": "The week's best shortlisted papers, must-reads first, as published on the weekly page."}
+
+
 def search_papers(query: str, source: str = "arxiv", days: int = 30, limit: int = 10,
                   client: Any = None) -> dict[str, Any]:
     from .retrieve import retrieve
@@ -215,6 +231,13 @@ TOOLS: list[dict[str, Any]] = [
          "must_read_only": {"type": "boolean", "default": False}},
          "additionalProperties": False},
      "annotations": READ_ONLY},
+    {"name": "radar_week", "title": "This week's best from a public radar",
+     "description": "The current week's top picks from one public radar (must-reads first, each paper once), with scores, matched interests, abstracts and URLs. Use for 'what mattered this week'.",
+     "inputSchema": {"type": "object", "properties": {
+         "radar": {"type": "string", "enum": list(RADARS), "default": "ai"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}},
+         "additionalProperties": False},
+     "annotations": READ_ONLY},
     {"name": "search_papers", "title": "Search recent papers",
      "description": "Find recent arXiv or PubMed papers for a search query and return their public titles and abstracts. Judge relevance yourself from the abstracts; never invent missing ones. arXiv queries use arXiv search syntax, e.g. all:\"agent evaluation\".",
      "inputSchema": {"type": "object", "properties": {
@@ -250,7 +273,7 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
-    "list_radars": list_radars, "radar_today": radar_today, "search_papers": search_papers,
+    "list_radars": list_radars, "radar_today": radar_today, "radar_week": radar_week, "search_papers": search_papers,
     "get_papers": get_papers, "my_radar": my_radar, "label_paper": label_paper,
 }
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Related work"
+  short_description: "Prior art and baselines for your idea, from real arXiv and PubMed papers"
+  default_prompt: "Find related work for this abstract and group it into baselines and closest papers."

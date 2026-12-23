@@ -148,6 +148,7 @@ class Output:
     # no source reported an error: a feed that changed shape looks exactly like a quiet
     # day otherwise. 3 rides out arXiv's one- and two-day holiday gaps. 0 turns it off.
     empty_alert_runs: int = 3
+    weekly_top: int = 10     # papers on each weekly picks page (week-YYYY-Www.html, weekly.html)
 
 
 @dataclass
@@ -348,6 +349,8 @@ def validate(config: Config) -> None:
 
     if config.output.dedupe_days < 1 or config.output.feed_days < 1 or config.output.near_misses < 0:
         raise ConfigError("output.dedupe_days and output.feed_days must be >= 1, near_misses >= 0")
+    if config.output.weekly_top < 1:
+        raise ConfigError("output.weekly_top must be >= 1")
     if config.output.empty_alert_runs < 0:
         raise ConfigError("output.empty_alert_runs must be >= 0 (0 turns the empty-feed warning off)")
     if config.output.feedback_repo and not re.match(r"^[\w.-]+/[\w.-]+$", config.output.feedback_repo):

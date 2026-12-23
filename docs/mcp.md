@@ -46,13 +46,20 @@ With `pip install paper-radar`, the command is simply `paper-radar mcp`.
 To use `my_radar` and `label_paper`, start your agent in the folder that holds your
 `radar.toml`, or pass `config` with its path.
 
-## The skill
+## The skills
 
-[`plugins/paper-radar/skills/paper-radar-today/`](../plugins/paper-radar/skills/paper-radar-today/SKILL.md)
-tells the agent which tool fits which request and how to present the result: a few
-papers, each with a link and the reason it matched, and nothing invented. The Claude
-Code plugin installs it for you. For Codex, copy that folder into `~/.agents/skills/`
-(all your projects) or `.agents/skills/` in one repository.
+Three skills tell the agent which tool fits which request and how to answer: a few
+papers, each with a link and the reason it matched, and nothing invented.
+
+| Skill | Use it for |
+|---|---|
+| [`paper-radar-today`](../plugins/paper-radar/skills/paper-radar-today/SKILL.md) | "What should I read today / this week?", new papers on a topic, triaging links |
+| [`related-work`](../plugins/paper-radar/skills/related-work/SKILL.md) | Prior art and baselines for an idea, abstract or draft, grouped the way reviewers ask, with BibTeX on request |
+| [`reading-list`](../plugins/paper-radar/skills/reading-list/SKILL.md) | Ranking a pile of links, or picking what a reading group should present |
+
+The Claude Code plugin installs all three. For any agent that reads skills (Claude Code,
+Codex, Cursor and others), `npx skills add Eliot5566/paper-radar` installs them; or copy the
+folders into `~/.agents/skills/` (all your projects) or `.agents/skills/` in one repository.
 
 ## Tools
 
@@ -60,6 +67,7 @@ Code plugin installs it for you. For Codex, copy that folder into `~/.agents/ski
 |---|---|---|
 | `list_radars` | The seven public radars, with page and feed links | none |
 | `radar_today` | Today's must-read and maybe papers from one public radar, each with its score, matched interests and abstract | the radar's GitHub Pages feed |
+| `radar_week` | This week's best papers from one public radar, must-reads first (0.4.0+) | the radar's weekly feed |
 | `search_papers` | Recent arXiv or PubMed papers for a query, with titles and abstracts | arXiv API or NCBI E-utilities |
 | `get_papers` | Titles and abstracts for up to 20 arXiv, PubMed or DOI links | arXiv, NCBI or Crossref |
 | `my_radar` | The latest (or a given day's) picks from your own radar's `data/` folder | none |

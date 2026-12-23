@@ -331,9 +331,11 @@ def _page(config: Config, title: str, body: str, *, description: str = "", url: 
         f"<title>{_e(title)}</title>"
         f"{social_meta(title, description, url)}"
         f'<link rel="alternate" type="application/rss+xml" title="{_e(config.title)}" href="{feed}">'
+        f'<link rel="alternate" type="application/rss+xml" title="{_e(config.title)} · weekly" href="weekly.xml">'
         f"<style>{CSS}</style></head><body><div class=\"wrap\">"
         f'<header class="top"><a class="brand" href="index.html">{LOGO}<span>{_e(config.title)}</span></a>'
-        f'<nav><a href="index.html">Latest</a><a href="archive.html">Archive</a><a href="{feed}">RSS</a></nav></header>'
+        f'<nav><a href="index.html">Latest</a><a href="weekly.html">This week</a><a href="archive.html">Archive</a>'
+        f'<a href="{feed}">RSS</a></nav></header>'
         f"{body}"
         f'<footer>Built with <a href="{REPO_URL}">Paper Radar</a> v{__version__}. Percentages are the model\'s '
         "probability that a paper matches your interest statement, not a quality score. "
@@ -437,7 +439,90 @@ def render_day(
     return _page(config, f"{config.title} · {day}", "".join(body), description=description[:300], url=url)
 
 
-def render_archive(config: Config, rows: list[tuple[str, dict[str, Any]]]) -> str:
+def iso_week(day: str) -> str:
+    """"2026-W52" for a YYYY-MM-DD day. ISO weeks start on Monday."""
+    year, week, _ = datetime.fromisoformat(day).isocalendar()
+    return f"{year}-W{week:02d}"
+
+
+def week_range(week: str) -> tuple[str, str]:
+    """Monday and Sunday of an ISO week such as "2026-W52"."""
+    year, num = week.split("-W")
+    monday = datetime.fromisocalendar(int(year), int(num), 1).date()
+    sunday = datetime.fromisocalendar(int(year), int(num), 7).date()
+    return monday.isoformat(), sunday.isoformat()
+
+
+def week_picks(items: list[tuple[str, Decision]], top: int) -> list[tuple[str, Decision]]:
+    """The week's best shortlisted papers: must-reads first, then by relevance, one card per paper."""
+    best: dict[str, tuple[str, Decision]] = {}
+    for day, d in items:
+        if d.band not in ("must_read", "maybe"):
+            continue
+        held = best.get(d.paper.id)
+        if held is None or d.relevance > held[1].relevance:
+            best[d.paper.id] = (day, d)
+    ranked = sorted(best.values(), key=lambda x: (x[1].band != "must_read", -x[1].relevance, x[0]))
+    return ranked[:top]
+
+
+def render_week(
+    config: Config,
+    week: str,
+    items: list[tuple[str, Decision]],
+    *,
+    judged: int,
+    days: list[str],
+    top: int = 10,
+    weeks: list[str] | None = None,
+) -> str:
+    """One page per ISO week: the best of every day's shortlist, for readers who do not want daily."""
+    labels = {i.id: i.display for i in config.interests}
+    picks = week_picks(items, top)
+    must = sum(1 for _, d in items if d.band == "must_read")
+    monday, sunday = week_range(week)
+    cards = "".join(
+        f'<p class="meta">{_e(day)}</p>{_card(d, labels, config.output.feedback_repo, config=config, day=day)}'
+        for day, d in picks
+    )
+    others = ""
+    if weeks:
+        links = " · ".join(
+            f'<a href="week-{_e(w)}.html">{_e(w)}</a>' if w != week else f"<b>{_e(w)}</b>" for w in sorted(weeks, reverse=True)[:12]
+        )
+        others = f'<p class="meta">Other weeks: {links}</p>'
+    body = (
+        '<section class="hero">'
+        f"<h1>Week {_e(week.split('-W')[1])}: the {len(picks)} best</h1>"
+        f'<p class="sub">{_e(monday)} to {_e(sunday)}. The top picks of {len(days)} daily run{"s" if len(days) != 1 else ""}, '
+        "for when once a week is enough.</p>"
+        '<div class="funnel">'
+        f'<div class="stage"><b>{_num(judged)}</b><span>papers read</span></div><div class="arrow">→</div>'
+        f'<div class="stage"><b>{_num(must)}</b><span>must-read this week</span></div><div class="arrow">→</div>'
+        f'<div class="stage must"><b>{_num(len(picks))}</b><span>picked here</span></div>'
+        "</div></section>"
+        f"<h2>Top {len(picks)} <small>must-reads first, then by match</small></h2>"
+        + (cards or '<p class="empty">Nothing was shortlisted this week.</p>')
+        + others
+    )
+    description = (
+        f"The {len(picks)} best of {_num(judged)} new papers, {monday} to {sunday}. Top pick: {picks[0][1].paper.title}"
+        if picks
+        else f"{config.title}, week of {monday}."
+    )
+    site = config.output.site_url.rstrip("/")
+    url = f"{site}/week-{week}.html" if site else ""
+    return _page(config, f"{config.title} · week {week}", body, description=description[:300], url=url)
+
+
+def render_archive(config: Config, rows: list[tuple[str, dict[str, Any]]], weeks: list[str] | None = None) -> str:
+    week_links = (
+        '<p class="meta">Weekly picks: '
+        + " · ".join(f'<a href="week-{_e(w)}.html">{_e(w)}</a>' for w in sorted(weeks or [], reverse=True))
+        + "</p>"
+        if weeks
+        else ""
+    )
     lines = "".join(
         f'<tr><td><a href="{_e(day)}.html">{_e(day)}</a></td><td>{_num(s["judged"])}</td>'
         f'<td>{_num(s["maybe"] + s["must_read"])}</td><td>{_num(s["must_read"])}</td><td>{_money(s.get("cost"))}</td></tr>'
@@ -445,13 +530,14 @@ def render_archive(config: Config, rows: list[tuple[str, dict[str, Any]]]) -> st
     )
     body = (
         '<section class="hero"><h1>Archive</h1><p class="sub">Every run, newest first.</p></section>'
+        f"{week_links}"
         "<table><thead><tr><th>Day</th><th>Read</th><th>Shortlisted</th><th>Must-read</th><th>Judging cost</th></tr></thead>"
         f"<tbody>{lines}</tbody></table>"
     )
     return _page(config, f"{config.title} · Archive", body)
 
 
-def render_feed(config: Config, items: list[tuple[str, Decision]]) -> str:
+def render_feed(config: Config, items: list[tuple[str, Decision]], *, name: str = "feed.xml", title: str = "") -> str:
     """RSS 2.0 of must-read + maybe. Subscribe in any reader, or in Zotero (File > New Feed)."""
     labels = {i.id: i.display for i in config.interests}
     site = config.output.site_url.rstrip("/")
@@ -477,11 +563,11 @@ def render_feed(config: Config, items: list[tuple[str, Decision]]) -> str:
             + (f"<author>{xml_escape(', '.join(p.authors[:6]))}</author>" if p.authors else "")
             + f"<description>{xml_escape(desc)}</description></item>"
         )
-    self_link = f'<atom:link href="{xml_escape(site)}/feed.xml" rel="self" type="application/rss+xml"/>' if site else ""
+    self_link = f'<atom:link href="{xml_escape(site)}/{name}" rel="self" type="application/rss+xml"/>' if site else ""
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>'
-        f"<title>{xml_escape(config.title)}</title><link>{xml_escape(site or REPO_URL)}</link>"
+        f"<title>{xml_escape(title or config.title)}</title><link>{xml_escape(site or REPO_URL)}</link>"
         "<description>Papers selected by Paper Radar</description>"
         f"<lastBuildDate>{now}</lastBuildDate>{self_link}{''.join(entries)}</channel></rss>"
     )
@@ -536,6 +622,7 @@ def render_directory(radars: list[dict[str, Any]], *, title: str = "Paper Radar 
             f'<p class="sub">{_e(r["tagline"])}</p>{counts}{note}'
             + (f'<ul class="peek">{peek}</ul>' if peek else "")
             + f'<p class="links"><a href="{_e(r["url"])}">Open</a>'
+            f'<a href="{_e(r["url"])}weekly.html">This week</a>'
             f'<a href="{_e(r["feed"])}">RSS</a></p></article>'
         )
 

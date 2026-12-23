@@ -89,5 +89,10 @@ id = "protocol_only"
 label = "Protocol only"
 text = "The article is a study protocol or trial registration that reports no results"
 
+[[screening.exclude]]
+id = "non_english"
+label = "Non-English"
+text = "The article is published in a language other than English"
+
 [output]
 data_dir = "data"           # data/screening/<date>.jsonl keeps every record you saw

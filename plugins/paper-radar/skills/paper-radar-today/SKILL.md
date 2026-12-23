@@ -5,7 +5,7 @@ description: Use when the user asks what to read today, wants new papers on a to
 
 # What to read today, with Paper Radar
 
-The `paper-radar` MCP server gives you six tools. None of them calls a model API,
+The `paper-radar` MCP server gives you seven tools. None of them calls a model API,
 so you do the judging, and every claim must come from what the tools returned.
 
 ## Pick the route
@@ -13,6 +13,7 @@ so you do the judging, and every claim must come from what the tools returned.
 | The user says | Call | Then |
 |---|---|---|
 | "What should I read today?" with a field you can map to a public radar | `list_radars` once, then `radar_today` | Show the must-reads first, each with its score and the interests it matched |
+| "What mattered this week?", "best papers this week on X" | `radar_week` (same radar ids) | Show the top five with the day each was picked; link the weekly page. If the tool is missing (server older than 0.4.0), link `https://eliot5566.github.io/paper-radar/public/<radar>/weekly.html` instead |
 | A topic no public radar covers, or "papers on X this month" | `search_papers` (arXiv by default; PubMed for clinical or biomedical work) | Judge each abstract against the user's words yourself |
 | A list of links or ids | `get_papers` | Rank them against what the user said they care about |
 | "My radar", "what did my radar pick" | `my_radar` (pass `config` if radar.toml is not in the working directory) | Show the latest day's picks with their reasons |

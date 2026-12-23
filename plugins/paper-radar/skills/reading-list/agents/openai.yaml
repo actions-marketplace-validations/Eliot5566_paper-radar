@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reading list"
+  short_description: "Rank a pile of paper links and pick what your reading group should present"
+  default_prompt: "Rank these papers for our reading group and pick two to present."

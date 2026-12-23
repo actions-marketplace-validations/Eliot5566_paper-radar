@@ -1,0 +1,39 @@
+name: Bluesky announcement
+
+# Run by hand from the Actions tab: posts the given text from the radar's Bluesky
+# account (the same BLUESKY_* secrets as the daily posts) and can pin it to the profile.
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "Post text (300 characters max; links are made clickable)"
+        required: true
+      pin:
+        description: "Pin it to the profile"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    if: github.repository == 'Eliot5566/paper-radar'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: Post
+        env:
+          BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
+          BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
+          TEXT: ${{ github.event.inputs.text }}
+          PIN: ${{ github.event.inputs.pin }}
+        run: |
+          ARGS=()
+          [ "$PIN" = "true" ] && ARGS=(--pin)
+          paper-radar post --text "$TEXT" "${ARGS[@]}"

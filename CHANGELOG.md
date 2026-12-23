@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `paper-radar post --text "..." [--pin]` and the manual *Bluesky announcement* workflow post a free-text announcement from the radar's Bluesky account and can pin it to the profile.
+
+## 0.4.0 (unreleased)
+
+- **Weekly social post.** `paper-radar post --weekly` posts a radar's best picks of the week, linking to `weekly.html`, once per ISO week per network. The workflow sends it on Fridays (UTC) for every radar in `POST_RADARS`.
+- **Research skills.** Two more agent skills next to `paper-radar-today`: `related-work` (prior art and baselines for an idea or draft, grouped the way reviewers ask, BibTeX from returned fields only) and `reading-list` (rank a pile of links, pick what a reading group should present). The Claude Code plugin installs all three, and `npx skills add Eliot5566/paper-radar` works for any agent that reads skills.
+- MCP: new `radar_week` tool, this week's best papers from a public radar (reads `weekly.xml`).
+- **Weekly picks.** Every radar now also publishes one page per ISO week (`week-2026-W52.html`) with the week's best shortlisted papers, must-reads first, then by match, each paper once. `weekly.html` is the latest week and `weekly.xml` is an RSS feed of the last four weeks' picks, for readers who want one email or post a week rather than five. `output.weekly_top` sets how many (default 10). Every page's nav, the archive and the feed directory link to it.
 - **Shareable pages.** Every card now has a permalink (`#p-<paper id>`) and Share links for Bluesky, X and LinkedIn that point at it. They are plain intent links, so nothing is posted until the reader sends it. Must-read cards on a radar with `site_url` also offer authors a README badge ("Paper Radar · must-read · <radar>") that links back to the card.
 - Day pages and the feed directory carry a description plus Open Graph and Twitter card tags, so a link pasted into Bluesky, X, LinkedIn or a chat app shows a card with the day's count and top pick instead of a bare URL.
 - Fix: `paper-radar rebuild` crashed with `AttributeError: base_dir`; it now accepts `--base-dir` like `run`.

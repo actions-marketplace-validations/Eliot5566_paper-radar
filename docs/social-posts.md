@@ -27,6 +27,11 @@ records each post and is committed with the audit trail, so re-running the workf
 never posts twice. A failed post is logged, never fails the run, and is tried again on
 the next run that day.
 
+On Fridays (UTC) each radar also posts **the week's best**: the top three of the week's
+shortlist, must-reads first, linking to its `weekly.html` page. It is recorded as
+`week-2026-W52` in `posts.jsonl`, so it goes out once per week per network. Preview it with
+`paper-radar post -c radars/agents.toml --base-dir . --weekly --dry-run`.
+
 ## Your own radar
 
 `paper-radar post` works on any radar with `output.site_url` set. Run it after
