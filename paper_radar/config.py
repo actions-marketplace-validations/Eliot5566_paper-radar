@@ -144,6 +144,10 @@ class Output:
     dedupe_days: int = 14
     feedback_repo: str = ""  # "owner/name": adds 👍/👎 links that open a pre-filled issue
     tagline: str = ""        # replaces the one-line subtitle under the date
+    # Warn when this many runs in a row, on different days, fetched nothing at all and
+    # no source reported an error: a feed that changed shape looks exactly like a quiet
+    # day otherwise. 3 rides out arXiv's one- and two-day holiday gaps. 0 turns it off.
+    empty_alert_runs: int = 3
 
 
 @dataclass
@@ -344,6 +348,8 @@ def validate(config: Config) -> None:
 
     if config.output.dedupe_days < 1 or config.output.feed_days < 1 or config.output.near_misses < 0:
         raise ConfigError("output.dedupe_days and output.feed_days must be >= 1, near_misses >= 0")
+    if config.output.empty_alert_runs < 0:
+        raise ConfigError("output.empty_alert_runs must be >= 0 (0 turns the empty-feed warning off)")
     if config.output.feedback_repo and not re.match(r"^[\w.-]+/[\w.-]+$", config.output.feedback_repo):
         raise ConfigError('output.feedback_repo must look like "owner/name"')
     if isinstance(config.jev.price_per_mtok, bool) or not isinstance(config.jev.price_per_mtok, (int, float)) or not 0 <= config.jev.price_per_mtok < float("inf"):

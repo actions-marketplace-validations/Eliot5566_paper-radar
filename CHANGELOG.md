@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased (0.3.0)
+## Unreleased
+
+- **Shareable pages.** Every card now has a permalink (`#p-<paper id>`) and Share links for Bluesky, X and LinkedIn that point at it. They are plain intent links, so nothing is posted until the reader sends it. Must-read cards on a radar with `site_url` also offer authors a README badge ("Paper Radar · must-read · <radar>") that links back to the card.
+- Day pages and the feed directory carry a description plus Open Graph and Twitter card tags, so a link pasted into Bluesky, X, LinkedIn or a chat app shows a card with the day's count and top pick instead of a bare URL.
+- Fix: `paper-radar rebuild` crashed with `AttributeError: base_dir`; it now accepts `--base-dir` like `run`.
+- **Empty-feed warning** (issue #2). A feed that moved or changed format used to look exactly like a quiet day: `fetched: 0`, exit 0, forever. Now, when `output.empty_alert_runs` run days in a row (default 3, enough to ride out arXiv holidays; `0` turns it off) fetched nothing and no source reported an error, the run logs a warning, records it as `alert` in `data/runs.jsonl`, shows "This radar may be stuck" on the front page and, on GitHub Actions, adds a warning annotation to the run summary. `paper-radar run --strict` also exits 3. Quiet days below the limit are unchanged.
+
+## 0.3.0 (2026-12-17)
 
 - **Renamed** from `JEV-Paper-Radar` to `paper-radar`. GitHub forwards the old repository URL, but GitHub Pages does not: the public pages and RSS feeds moved from `eliot5566.github.io/JEV-Paper-Radar/…` to `eliot5566.github.io/paper-radar/…`. Re-subscribe with the new feed URL. Every link, workflow check and test in the repository now uses the new name.
 - MCP server: `paper-radar mcp` serves six tools over stdio to Codex, Claude Code or any MCP client: `list_radars`, `radar_today` (today's picks from a public radar), `search_papers`, `get_papers`, `my_radar` and `label_paper`. Standard library only, no model API calls, no key. See [docs/mcp.md](docs/mcp.md).

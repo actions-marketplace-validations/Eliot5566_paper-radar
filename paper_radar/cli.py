@@ -95,6 +95,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     if result.judged == 0 and result.failed:
         return 1
+    if result.alert:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            # An annotation on the run's summary page, which is where a maintainer looks.
+            print(f"::warning title=Paper Radar: empty feed::{config.title}: {result.alert}")
+        if args.strict:
+            return 3
     return 0
 
 
@@ -352,6 +358,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="discard today's stored decisions and judge today's items again (use after changing criteria)",
     )
     p.add_argument("--no-notify", action="store_true")
+    p.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit 3 when the feed has been empty for output.empty_alert_runs days in a row (default: warn only)",
+    )
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("screen", help="title/abstract screening for a systematic review")
@@ -411,6 +422,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("rebuild", help="regenerate the site from data/ without calling Jev")
     p.add_argument("-c", "--config", default="radar.toml")
+    p.add_argument("--base-dir", help="resolve site_dir/data_dir against this directory instead of the config's own")
     p.set_defaults(func=cmd_rebuild)
 
     p = sub.add_parser("mcp", help="serve Paper Radar's tools to Codex, Claude Code or any MCP client over stdio")

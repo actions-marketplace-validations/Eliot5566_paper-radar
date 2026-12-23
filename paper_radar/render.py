@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import html
+import re
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from typing import Any
+from urllib.parse import quote, urlencode
 from xml.sax.saxutils import escape as xml_escape
 
 from . import REPO_URL, __version__
@@ -15,6 +17,11 @@ from .questions import PAPER_TYPES
 from .scoring import Decision, rank
 
 TYPE_LABELS = {k: k.replace("_", " ") for k in PAPER_TYPES}
+
+# Link previews on Bluesky, X, LinkedIn and chat apps. A raw GitHub URL, so a fork
+# gets a working card too without shipping a binary inside the package.
+BLUESKY_URL = "https://bsky.app/profile/eliot5566.bsky.social"  # where the public radars post daily
+SOCIAL_IMAGE = "https://raw.githubusercontent.com/Eliot5566/paper-radar/main/docs/social-preview.png"
 
 CSS = """
 :root{--bg:#f6f6f3;--surface:#fff;--text:#1a1b1e;--muted:#5d6168;--border:#e2e2dc;--accent:#2563eb;
@@ -73,6 +80,12 @@ table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:ta
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border)}th{color:var(--muted);font-weight:500}
 footer{color:var(--muted);font-size:13px;padding:28px 0 40px}
 footer code{font-size:12px}
+.share{font-size:12.5px;color:var(--muted);display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}
+.share a{display:inline-block;border:1px solid var(--border);border-radius:8px;padding:1px 8px;text-decoration:none}
+.share a:hover{border-color:var(--accent);text-decoration:none}
+.badge{margin-top:8px}.badge summary{font-size:12.5px}
+.badge code{display:block;white-space:pre-wrap;word-break:break-all;background:var(--chip);border-radius:8px;padding:8px 10px;margin-top:6px;font-size:12px}
+.card:target{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:560px){.funnel{grid-template-columns:1fr 1fr 1fr}.arrow{display:none}.stage b{font-size:22px}.hero h1{font-size:24px}}
 """
 
@@ -164,6 +177,64 @@ def day_stats(day: str, decisions: list[Decision], runs: list[dict[str, Any]], u
     }
 
 
+def anchor(paper_id: str) -> str:
+    """A stable fragment id for one paper, so a card can be linked to directly."""
+    return "p-" + (re.sub(r"[^A-Za-z0-9_-]+", "-", paper_id).strip("-") or "paper")
+
+
+def _permalink(config: Config, day: str, paper_id: str) -> str:
+    """The day page plus the card's fragment, or "" when the radar has no public site."""
+    site = config.output.site_url.rstrip("/")
+    return f"{site}/{day}.html#{anchor(paper_id)}" if site and day else ""
+
+
+def _share(d: Decision, config: Config, day: str) -> str:
+    """Share links. Plain intent URLs: nothing is posted until the reader presses send."""
+    p = d.paper
+    link = _permalink(config, day, p.id) or (p.url if str(p.url).lower().startswith(("http://", "https://")) else "")
+    if not link:
+        return ""
+    lead = "Must-read" if d.band == "must_read" else "Worth a look"
+    text = f"{lead} on {config.title}: {p.title}"
+    if len(text) > 220:
+        text = text[:219].rstrip() + "…"
+    targets = [
+        ("Bluesky", "https://bsky.app/intent/compose?" + urlencode({"text": f"{text} {link}"}, quote_via=quote)),
+        ("X", "https://x.com/intent/post?" + urlencode({"text": text, "url": link}, quote_via=quote)),
+        ("LinkedIn", "https://www.linkedin.com/sharing/share-offsite/?" + urlencode({"url": link}, quote_via=quote)),
+    ]
+    links = "".join(f'<a href="{_e(url)}" target="_blank" rel="noopener">{name}</a>' for name, url in targets)
+    return f'<span class="share">Share{links}</span>'
+
+
+def _badge_label(config: Config) -> str:
+    return "must-read · " + (config.title.split("·")[-1].strip() or config.title)
+
+
+def _shields(text: str) -> str:
+    # shields.io static badges use "-" and "_" as separators, so literal ones are doubled.
+    return quote(text.replace("-", "--").replace("_", "__"), safe="")
+
+
+def badge_image(config: Config) -> str:
+    return f"https://img.shields.io/badge/{_shields('Paper Radar')}-{_shields(_badge_label(config))}-0b7a53"
+
+
+def badge_markdown(config: Config, day: str, paper_id: str) -> str:
+    """A README badge an author can paste: "Paper Radar | must-read · <radar>" linking back here."""
+    return f"[![Paper Radar {_badge_label(config)}]({badge_image(config)})]({_permalink(config, day, paper_id)})"
+
+
+def _badge(d: Decision, config: Config, day: str) -> str:
+    if d.band != "must_read" or not _permalink(config, day, d.paper.id):
+        return ""
+    return (
+        '<details class="badge"><summary>Is this your paper? Add a badge to its README</summary>'
+        f'<p><img src="{_e(badge_image(config))}" alt="Paper Radar {_e(_badge_label(config))}" height="20" loading="lazy"></p>'
+        f"<code>{_e(badge_markdown(config, day, d.paper.id))}</code></details>"
+    )
+
+
 def _votes(d: Decision, feedback_repo: str) -> str:
     """Two links that open a pre-filled GitHub issue; `paper-radar harvest` turns them into labels."""
     if not feedback_repo:
@@ -177,7 +248,14 @@ def _votes(d: Decision, feedback_repo: str) -> str:
     )
 
 
-def _card(d: Decision, labels: dict[str, str], feedback_repo: str = "") -> str:
+def _card(
+    d: Decision,
+    labels: dict[str, str],
+    feedback_repo: str = "",
+    *,
+    config: Config | None = None,
+    day: str = "",
+) -> str:
     p = d.paper
     tags = [f'<span class="pct">{_pct(d.relevance)}</span>']
     if d.paper_type:
@@ -216,20 +294,42 @@ def _card(d: Decision, labels: dict[str, str], feedback_repo: str = "") -> str:
         )
     else:
         also = ""
+    share = _share(d, config, day) if config is not None else ""
+    badge = _badge(d, config, day) if config is not None else ""
     return (
-        f'<article class="card {d.band}"><div class="row">{"".join(tags)}</div>'
+        f'<article class="card {d.band}" id="{anchor(p.id)}"><div class="row">{"".join(tags)}</div>'
         f'<h3><a href="{_url(p.url)}">{_e(p.title)}</a></h3>'
-        f'<p class="by">{_e(meta)}{" · " if meta and discuss else ""}{discuss}</p>{summary}<div class="why">{why}</div>{abstract}{also}'
-        f'<div class="foot"><span class="id">{_e(p.id)}</span>{_votes(d, feedback_repo)}</div></article>'
+        f'<p class="by">{_e(meta)}{" · " if meta and discuss else ""}{discuss}</p>{summary}<div class="why">{why}</div>{abstract}{also}{badge}'
+        f'<div class="foot"><span class="id">{_e(p.id)}</span>{share}{_votes(d, feedback_repo)}</div></article>'
     )
 
 
-def _page(config: Config, title: str, body: str) -> str:
+def social_meta(title: str, description: str, url: str = "") -> str:
+    """Description, Open Graph and Twitter card tags, so a shared link shows a card."""
+    tags = [
+        f'<meta name="description" content="{_e(description)}">',
+        '<meta property="og:type" content="website"><meta property="og:site_name" content="Paper Radar">',
+        f'<meta property="og:title" content="{_e(title)}">',
+        f'<meta property="og:description" content="{_e(description)}">',
+        f'<meta property="og:image" content="{SOCIAL_IMAGE}">',
+        '<meta name="twitter:card" content="summary_large_image">',
+        f'<meta name="twitter:title" content="{_e(title)}">',
+        f'<meta name="twitter:description" content="{_e(description)}">',
+        f'<meta name="twitter:image" content="{SOCIAL_IMAGE}">',
+    ]
+    if url:
+        tags.append(f'<meta property="og:url" content="{_e(url)}"><link rel="canonical" href="{_e(url)}">')
+    return "".join(tags)
+
+
+def _page(config: Config, title: str, body: str, *, description: str = "", url: str = "") -> str:
     feed = "feed.xml"
+    description = description or f"{config.title}: new papers read against plain-English interests, with the few worth opening kept."
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{_e(title)}</title>"
+        f"{social_meta(title, description, url)}"
         f'<link rel="alternate" type="application/rss+xml" title="{_e(config.title)}" href="{feed}">'
         f"<style>{CSS}</style></head><body><div class=\"wrap\">"
         f'<header class="top"><a class="brand" href="index.html">{LOGO}<span>{_e(config.title)}</span></a>'
@@ -250,6 +350,7 @@ def render_day(
     stats: dict[str, Any],
     *,
     mock: bool = False,
+    notice: str = "",
 ) -> str:
     labels = {i.id: i.display for i in config.interests}
     ex_labels = {e.id: e.display for e in config.exclusions}
@@ -272,6 +373,8 @@ def render_day(
     meta_bits.append(engine)
 
     banner = ""
+    if notice:
+        banner += f'<div class="banner warn"><b>This radar may be stuck.</b> {_e(notice)}</div>'
     if mock:
         banner = (
             '<div class="banner"><b>Offline demo.</b> These papers are fictional samples and the scores come from '
@@ -299,9 +402,9 @@ def render_day(
         f'<p class="meta">{_e(" · ".join(meta_bits))}</p>',
         "</section>",
         f'<h2>Must-read <small>≥ {_pct(config.thresholds.must_read)}</small></h2>',
-        "".join(_card(d, labels, votes_repo) for d in must) or '<p class="empty">Nothing crossed the must-read bar today.</p>',
+        "".join(_card(d, labels, votes_repo, config=config, day=day) for d in must) or '<p class="empty">Nothing crossed the must-read bar today.</p>',
         f'<h2>Maybe <small>{_pct(config.thresholds.maybe)} to {_pct(config.thresholds.must_read)}</small></h2>',
-        "".join(_card(d, labels, votes_repo) for d in maybe) or '<p class="empty">No maybes today.</p>',
+        "".join(_card(d, labels, votes_repo, config=config, day=day) for d in maybe) or '<p class="empty">No maybes today.</p>',
     ]
     if near:
         items = "".join(
@@ -323,7 +426,15 @@ def render_day(
             f"<details><summary>Filtered by your exclusions ({len(excluded)})</summary>"
             f'<div class="list"><ul>{items}</ul></div></details>'
         )
-    return _page(config, f"{config.title} · {day}", "".join(body))
+    if must or maybe:
+        picks = must or maybe
+        lead = f"{len(must)} must-read{'s' if len(must) != 1 else ''}" if must else f"{len(maybe)} worth a look"
+        description = f"{lead} out of {_num(stats['judged'])} new papers. Top pick: {picks[0].paper.title}"
+    else:
+        description = ""
+    site = config.output.site_url.rstrip("/")
+    url = f"{site}/{day}.html" if site and day[:4].isdigit() else ""
+    return _page(config, f"{config.title} · {day}", "".join(body), description=description[:300], url=url)
 
 
 def render_archive(config: Config, rows: list[tuple[str, dict[str, Any]]]) -> str:
@@ -442,11 +553,14 @@ def render_directory(radars: list[dict[str, Any]], *, title: str = "Paper Radar 
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{_e(title)}</title>"
-        '<meta name="description" content="Daily research feeds: every new paper in a field, '
-        'judged against plain-English interests, with only the few that match kept.">'
-        f"<style>{CSS}{DIRECTORY_CSS}</style></head><body><div class=\"wrap\">"
+        + social_meta(
+            title,
+            "Daily research feeds: every new paper in a field, judged against plain-English interests, "
+            "with only the few that match kept.",
+        )
+        + f"<style>{CSS}{DIRECTORY_CSS}</style></head><body><div class=\"wrap\">"
         f'<header class="top"><a class="brand" href="index.html">{LOGO}<span>{_e(title)}</span></a>'
-        f'<nav><a href="{REPO_URL}">GitHub</a></nav></header>{body}'
+        f'<nav><a href="{BLUESKY_URL}">Bluesky</a><a href="{REPO_URL}">GitHub</a></nav></header>{body}'
         f'<footer>Built with <a href="{REPO_URL}">Paper Radar</a> v{__version__}. Percentages are the model\'s '
         "probability that a paper matches an interest statement, not a quality score. Every decision is logged "
         "in <code>data/</code>.</footer></div></body></html>"

@@ -38,6 +38,7 @@ class RunResult:
     tokens: int
     cost: float | None
     billing: dict[str, Any] = field(default_factory=dict)
+    alert: str = ""
 
     def counts(self) -> dict[str, int]:
         return {b: sum(1 for d in self.decisions if d.band == b) for b in ("must_read", "maybe", "skip", "excluded")}
@@ -148,8 +149,44 @@ def _cost_text(cost):
     return f"≈${cost:.4f}" if cost is not None else "cost unknown (see data/usage.jsonl)"
 
 
+def empty_streak(runs: list[dict[str, Any]]) -> int:
+    """How many of the latest days in a row had a run that fetched nothing at all.
+
+    Only the last run of each day counts, so re-running a broken day does not inflate the
+    streak, and a day where a source raised an error is not counted: that day already
+    says which source failed. Any day that fetched something ends the streak.
+    """
+    last: dict[str, dict[str, Any]] = {}
+    for r in runs:
+        if r.get("day"):
+            last[str(r["day"])] = r
+    streak = 0
+    for day in sorted(last, reverse=True):
+        r = last[day]
+        if int(r.get("fetched") or 0) > 0 or r.get("source_failures"):
+            break
+        streak += 1
+    return streak
+
+
+def empty_alert(config: Config, runs: list[dict[str, Any]]) -> str:
+    """A warning when the feed has been silently empty for `output.empty_alert_runs` days."""
+    need = config.output.empty_alert_runs
+    streak = empty_streak(runs)
+    if not need or streak < need:
+        return ""
+    return (
+        f"No papers fetched on {streak} run days in a row, and no source reported an error. "
+        "A feed that moved or changed format looks like this; check the source URLs in your config."
+    )
+
+
 def _record_run(
-    store: Store, result: RunResult, backend: Backend, source_failures: list[dict[str, str]] | None = None
+    store: Store,
+    result: RunResult,
+    backend: Backend,
+    source_failures: list[dict[str, str]] | None = None,
+    alert: str = "",
 ) -> None:
     """One line per run in data/runs.jsonl, including days with nothing new."""
     store.append_run(
@@ -167,6 +204,7 @@ def _record_run(
             "cost_usd": round(result.cost, 6) if result.cost is not None else None,
             "billing": result.billing,
             "seconds": round(result.seconds, 1),
+            **({"alert": alert} if alert else {}),
         }
     )
 
@@ -191,12 +229,23 @@ def rebuild_site(config: Config, store: Store, *, mock: bool = False) -> list[st
         shown = [d for d in store.load_decisions(day) if d.band in ("must_read", "maybe")]
         feed_items.extend((day, d) for d in sorted(shown, key=lambda d: d.relevance, reverse=True))
     feed_items.sort(key=lambda item: item[0], reverse=True)
+    # The front page says so when the feed has gone quiet for too long. Quiet days write
+    # no day page of their own, so this is the only place a reader would see it.
+    notice = str(runs[-1].get("alert") or "") if runs else ""
     if days:
         latest = days[-1]
-        (site / "index.html").write_text((site / f"{latest}.html").read_text(encoding="utf-8"), encoding="utf-8")
+        if notice:
+            stats = dict(rows[-1][1])
+            latest_mock = mock or stats.get("backend") == "mock"
+            page = render_day(config, latest, store.load_decisions(latest), stats, mock=latest_mock, notice=notice)
+        else:
+            page = (site / f"{latest}.html").read_text(encoding="utf-8")
+        (site / "index.html").write_text(page, encoding="utf-8")
     else:
         empty_stats = {"judged": 0, "must_read": 0, "maybe": 0, "excluded": 0, "tokens": 0, "cost": 0.0, "seconds": 0}
-        (site / "index.html").write_text(render_day(config, "No runs yet", [], empty_stats, mock=mock), encoding="utf-8")
+        (site / "index.html").write_text(
+            render_day(config, "No runs yet", [], empty_stats, mock=mock, notice=notice), encoding="utf-8"
+        )
     (site / "archive.html").write_text(render_archive(config, rows), encoding="utf-8")
     (site / "feed.xml").write_text(render_feed(config, feed_items), encoding="utf-8")
     return days
@@ -262,7 +311,12 @@ def run(
         if not dry_run:
             # Still record the run and rebuild: data/ must exist for the workflow's commit
             # step, and the Pages artifact has to stay valid on days with nothing new.
-            _record_run(store, quiet, backend, source_failures)
+            if fetched == 0 and not source_failures:
+                pending = {"day": day, "fetched": 0, "source_failures": []}
+                quiet.alert = empty_alert(config, [*store.load_runs(), pending])
+                if quiet.alert:
+                    log(f"  ! {quiet.alert}")
+            _record_run(store, quiet, backend, source_failures, quiet.alert)
             rebuild_site(config, store)
         return quiet
 
