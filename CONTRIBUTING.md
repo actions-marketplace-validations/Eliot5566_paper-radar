@@ -7,7 +7,10 @@ Thanks for helping. The easiest and most useful contributions are small:
 
 - **A profile for your field** in `profiles/<field>.toml`. Keep interests to one idea each, phrase exclusions positively, and run `paper-radar check -c profiles/<field>.toml` so the linter is happy.
 - **A new source** in `paper_radar/sources/`. Return a list of `Paper` objects with a stable, globally unique `id` (`<source>:<native id>`), and add a parser test with a small fixture.
+- **A new judge** in `paper_radar/backends/`: subclass `HTTPJudge`, build the request, parse the reply. Retries, pacing and usage accounting are shared.
 - **A new notifier** in `paper_radar/notify.py`, switched on only by environment variables.
+
+[docs/architecture.md](docs/architecture.md) is a one-page map of the code.
 
 Ground rules:
 

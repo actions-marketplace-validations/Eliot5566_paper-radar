@@ -35,7 +35,7 @@ def test_offline_rebuild_preserves_feeds_and_adds_working_showcase(tmp_path, mon
         shutil.copyfile(ROOT / name, tmp_path / name)
     shutil.copytree(ROOT / "radars", tmp_path / "radars")
     shutil.copytree(ROOT / "showcase", tmp_path / "showcase")
-    for directory, identity, title in [("data", "fixture:mine", "Saved personal decision"),
+    for directory, identity, title in [("data/mine", "fixture:mine", "Saved personal decision"),
                                        ("data/public", "fixture:public", "Saved public decision")]:
         paper = Paper(id=identity, source="fixture", title=title, abstract="Saved abstract", url="https://example.org/paper")
         Store(tmp_path / directory).write_decisions("2026-11-13", [Decision(paper, 0.95, "must_read", {}, {})])

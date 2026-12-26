@@ -203,10 +203,11 @@ def test_harvest_records_labels_and_closes_issues(config):
     from paper_radar.feedback import harvest
 
     issues = [
-        {"number": 1, "title": "radar-label: 2609.99001 yes", "created_at": "2026-09-23T01:00:00Z"},
-        {"number": 2, "title": "radar-label: arxiv:2609.99007 NO", "created_at": "2026-09-23T02:00:00Z"},
+        {"number": 1, "title": "radar-label: 2609.99001 yes", "author_association": "OWNER", "created_at": "2026-09-23T01:00:00Z"},
+        {"number": 2, "title": "radar-label: arxiv:2609.99007 NO", "author_association": "COLLABORATOR", "created_at": "2026-09-23T02:00:00Z"},
         {"number": 3, "title": "Feature request: add PubMed"},
         {"number": 4, "title": "radar-label: 2609.99002 yes", "pull_request": {}},
+        {"number": 5, "title": "radar-label: 2609.99003 yes", "author_association": "NONE"},
     ]
     patched = []
     store = Store(config.data_path)
@@ -218,7 +219,7 @@ def test_harvest_records_labels_and_closes_issues(config):
         patch=lambda url, payload, headers: patched.append((url, payload)),
         log=quiet,
     )
-    assert result.recorded == 2 and result.closed == 2 and result.ignored == 1
+    assert result.recorded == 2 and result.closed == 2 and result.ignored == 1 and result.strangers == 1
     assert store.load_labels() == {"arxiv:2609.99001": True, "arxiv:2609.99007": False}
     assert patched[0][1]["state"] == "closed" and patched[0][0].endswith("/issues/1")
 
@@ -226,7 +227,7 @@ def test_harvest_records_labels_and_closes_issues(config):
 def test_harvest_without_token_keeps_issues_open(config):
     from paper_radar.feedback import harvest
 
-    issues = [{"number": 9, "title": "radar-label: 2609.99001 yes"}]
+    issues = [{"number": 9, "title": "radar-label: 2609.99001 yes", "author_association": "OWNER"}]
     result = harvest("o/n", Store(config.data_path), close=False, fetch=lambda url, h: issues,
                      patch=lambda *a: (_ for _ in ()).throw(AssertionError("must not close")), log=quiet)
     assert result.recorded == 1 and result.closed == 0

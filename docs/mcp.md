@@ -81,6 +81,8 @@ your fork's public URL, such as `https://you.github.io/your-repo/public`.
 
 ## Try it
 
+Before installing, you can look at the server on [Glama](https://glama.ai/mcp/servers/Eliot5566/paper-radar): browse its tools and quality score there, or call them online with the [MCP Inspector](https://glama.ai/mcp/inspector).
+
 Ask your agent:
 
 - "What are today's must-read papers on LLM agents?"

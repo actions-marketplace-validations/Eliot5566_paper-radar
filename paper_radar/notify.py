@@ -19,7 +19,7 @@ from .http import post_json
 from .scoring import Decision, rank
 
 
-def _lines(config: Config, day: str, decisions: list[Decision], markdown: str) -> list[str]:
+def _lines(config: Config, day: str, decisions: list[Decision], markdown: str, warnings: list[str] | None = None) -> list[str]:
     ranked = rank(decisions)
     must = [d for d in ranked if d.band == "must_read"]
     maybe = [d for d in ranked if d.band == "maybe"]
@@ -35,6 +35,8 @@ def _lines(config: Config, day: str, decisions: list[Decision], markdown: str) -
             lines.append(f"• {round(d.relevance * 100)}% {title} {d.paper.url}")
         if d.summary:
             lines.append(f"   {html.escape(d.summary) if markdown == 'html' else d.summary}")
+    for warning in warnings or []:
+        lines.append(f"⚠ {html.escape(warning) if markdown == 'html' else warning}")
     if config.output.site_url:
         lines.append(f"Full list: {config.output.site_url}")
     return lines
@@ -48,6 +50,7 @@ def send_all(
     env: dict[str, str] | None = None,
     poster: Callable[..., object] = post_json,
     log: Callable[[str], None] = print,
+    warnings: list[str] | None = None,
 ) -> list[str]:
     env = dict(os.environ if env is None else env)
     if not any(d.band == "must_read" for d in decisions) and env.get("NOTIFY_ONLY_IF_MUST_READ") == "1":
@@ -62,28 +65,28 @@ def send_all(
             log(f"  ! {name} notification failed: {error}")
 
     if env.get("SLACK_WEBHOOK_URL"):
-        text = "\n".join(_lines(config, day, decisions, "slack"))
+        text = "\n".join(_lines(config, day, decisions, "slack", warnings))
         attempt("slack", lambda: poster(env["SLACK_WEBHOOK_URL"], {"text": text}))
     if env.get("DISCORD_WEBHOOK_URL"):
-        text = "\n".join(_lines(config, day, decisions, "plain"))[:1990]
+        text = "\n".join(_lines(config, day, decisions, "plain", warnings))[:1990]
         attempt("discord", lambda: poster(env["DISCORD_WEBHOOK_URL"], {"content": text}))
     if env.get("TELEGRAM_BOT_TOKEN") and env.get("TELEGRAM_CHAT_ID"):
-        text = "\n".join(_lines(config, day, decisions, "html"))[:4000]
+        text = "\n".join(_lines(config, day, decisions, "html", warnings))[:4000]
         url = f"https://api.telegram.org/bot{env['TELEGRAM_BOT_TOKEN']}/sendMessage"
         payload = {"chat_id": env["TELEGRAM_CHAT_ID"], "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
         attempt("telegram", lambda: poster(url, payload))
     if env.get("SMTP_HOST") and env.get("EMAIL_TO"):
-        attempt("email", lambda: _email(config, day, decisions, env))
+        attempt("email", lambda: _email(config, day, decisions, env, warnings))
     return sent
 
 
-def _email(config: Config, day: str, decisions: list[Decision], env: dict[str, str]) -> None:
-    lines = _lines(config, day, decisions, "html")
+def _email(config: Config, day: str, decisions: list[Decision], env: dict[str, str], warnings: list[str] | None = None) -> None:
+    lines = _lines(config, day, decisions, "html", warnings)
     message = EmailMessage()
     message["Subject"] = lines[0]
     message["From"] = env.get("EMAIL_FROM") or env.get("SMTP_USER") or "paper-radar@localhost"
     message["To"] = env["EMAIL_TO"]
-    message.set_content("\n".join(_lines(config, day, decisions, "plain")))
+    message.set_content("\n".join(_lines(config, day, decisions, "plain", warnings)))
     message.add_alternative("<br>".join(lines), subtype="html")
     port = int(env.get("SMTP_PORT") or 587)
     with smtplib.SMTP(env["SMTP_HOST"], port, timeout=30) as smtp:

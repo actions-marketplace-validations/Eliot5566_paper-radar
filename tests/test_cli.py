@@ -130,6 +130,22 @@ def test_feedback_repo_falls_back_to_github_repository(tmp_path, monkeypatch):
     assert explicit.output.feedback_repo == "me/mine"
 
 
+def test_public_radars_offer_no_voting_even_in_actions(monkeypatch):
+    """An empty feedback_repo is a choice, not a gap for the environment to fill: votes
+    left on a public page would land in the maintainer's personal labels."""
+    from pathlib import Path
+
+    from paper_radar.cli import _apply_env_defaults
+    from paper_radar.config import load_config
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "Eliot5566/paper-radar")
+    root = Path(__file__).resolve().parents[1]
+    for path in [root / "radar.public.toml", *(root / "radars").glob("*.toml")]:
+        config = load_config(path)
+        _apply_env_defaults(config)
+        assert config.output.feedback_repo == "", path.name
+
+
 def test_check_warns_for_gemini_backend(tmp_path, capsys):
     cfg = tmp_path / "radar.toml"
     cfg.write_text(

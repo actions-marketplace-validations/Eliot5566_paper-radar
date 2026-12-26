@@ -47,6 +47,7 @@ paper_type = true
 code_release = true
 
 [output]
+feedback_repo = ""         # no voting on a public page; votes belong to your own radar
 site_dir = "site/public/agents"
 data_dir = "data/public/agents"
 site_url = "https://eliot5566.github.io/paper-radar/public/agents/"

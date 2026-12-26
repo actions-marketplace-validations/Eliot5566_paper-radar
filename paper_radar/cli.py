@@ -1,14 +1,13 @@
-"""Command line: `paper-radar run | screen | demo | check | label | calibrate | harvest | rebuild | directory | mcp | post`."""
+"""Command line: `paper-radar run | due | screen | demo | check | label | calibrate | harvest | rebuild | directory | mcp | post`."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import re
 import shutil
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from importlib import resources
 from pathlib import Path
 
@@ -17,12 +16,12 @@ from .calibrate import calibrate, format_report
 from .config import ConfigError, lint, load_config
 from .feedback import harvest
 from .ids import normalize_paper_id
-from .jev import JevError, MockBackend, make_backend
-from .pipeline import estimate_tokens_per_paper, rebuild_site, run, run_screening
+from .backends import JevError, MockBackend, make_backend
+from .pipeline import estimate_tokens_per_paper, is_due, rebuild_site, run, run_screening
 from .questions import build_questions, build_screening_questions
 from .screening import format_performance, screening_performance
 from .stopping import STOP_DEFAULT_FRAC, STOP_DEFAULT_K, STOP_DEFAULT_SIZE_FRAC, STOP_DEFAULT_THRESHOLD
-from .store import Store
+from .store import Store, StoreError
 
 
 def _today(value: str | None) -> date:
@@ -50,7 +49,7 @@ def load_dotenv(path: Path) -> list[str]:
     return loaded
 
 
-def _load(path: str, base_dir: str | None = None):
+def _load(path: str, base_dir: str | None = None, *, data_dir: str | None = None, site_dir: str | None = None):
     """Load a config, optionally re-basing its relative paths.
 
     `site_dir` and `data_dir` are resolved against the config file's own directory,
@@ -61,23 +60,24 @@ def _load(path: str, base_dir: str | None = None):
     config = load_config(path)
     if base_dir:
         config.base_dir = Path(base_dir).resolve()
+    # Where a radar's files go is a deployment concern, not a change to the radar. The
+    # upstream repo keeps the shipped defaults (`site`, `data`) for forks and moves its own
+    # personal radar aside, so a fork starts with no history but its own.
+    if data_dir:
+        config.output.data_dir = data_dir
+    if site_dir:
+        config.output.site_dir = site_dir
     return config
 
 
 def _apply_env_defaults(config) -> None:
     """In GitHub Actions, a fork points its 👍/👎 links at its own repo with no config."""
-    if not config.output.feedback_repo:
+    if config.output.feedback_repo is None:
         config.output.feedback_repo = os.environ.get("GITHUB_REPOSITORY", "")
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    config = _load(args.config, args.base_dir)
-    if getattr(args, "site_dir", None):
-        # Publishing to a different folder than the config says is a deployment concern,
-        # not a change to the radar: this repo keeps the shipped default (`site`) so a
-        # fork's own page lands at its Pages root, and moves its own personal radar aside
-        # so the root can be the public directory instead.
-        config.output.site_dir = args.site_dir
+    config = _load(args.config, args.base_dir, data_dir=args.data_dir, site_dir=args.site_dir)
     _apply_env_defaults(config)
     for warning in lint(config):
         print(f"warning: {warning}")
@@ -93,6 +93,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         notify=not args.no_notify,
         rejudge=args.rejudge,
     )
+    for warning in result.source_alerts:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Paper Radar: source down::{config.title}: {warning}")
     if result.judged == 0 and result.failed:
         return 1
     if result.alert:
@@ -101,6 +104,20 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"::warning title=Paper Radar: empty feed::{config.title}: {result.alert}")
         if args.strict:
             return 3
+    return 0
+
+
+def cmd_due(args: argparse.Namespace) -> int:
+    """Print true or false: does this radar still need its daily run?
+
+    GitHub starts scheduled workflows hours late, or not at all. The workflow therefore
+    asks several times a day, and this makes every ask after the first good one a no-op.
+    """
+    config = _load(args.config, args.base_dir, data_dir=args.data_dir)
+    now = datetime.fromisoformat(args.now) if args.now else datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    print("true" if is_due(Store(config.data_path).load_runs(), now, args.after) else "false")
     return 0
 
 
@@ -298,7 +315,7 @@ def cmd_directory(args: argparse.Namespace) -> int:
 
 
 def cmd_harvest(args: argparse.Namespace) -> int:
-    config = load_config(args.config)
+    config = _load(args.config, data_dir=args.data_dir)
     repo = args.repo or config.output.feedback_repo or os.environ.get("GITHUB_REPOSITORY", "")
     if not repo:
         print('error: set output.feedback_repo = "owner/name" in radar.toml, or pass --repo', file=sys.stderr)
@@ -306,6 +323,8 @@ def cmd_harvest(args: argparse.Namespace) -> int:
     token = os.environ.get("GITHUB_TOKEN", "")
     result = harvest(repo, Store(config.data_path), token=token, close=not args.no_close and bool(token))
     print(f"Recorded {result.recorded} label(s) from issues, closed {result.closed}")
+    if result.strangers:
+        print(f"Left {result.strangers} vote(s) alone: opened by someone without write access to {repo}")
     if result.recorded and not token:
         print("note: set GITHUB_TOKEN to let the run close the issues it has already read")
     return 0
@@ -362,6 +381,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backend", choices=["typesafe", "openrouter", "claude", "gemini", "mock"], help="override jev.backend")
     p.add_argument("--base-dir", help="resolve site_dir/data_dir against this directory instead of the config's own")
     p.add_argument("--site-dir", help="publish the page to this folder instead of output.site_dir")
+    p.add_argument("--data-dir", help="keep the audit trail in this folder instead of output.data_dir")
     p.add_argument("--dry-run", action="store_true", help="fetch and estimate cost without calling Jev")
     p.add_argument(
         "--rejudge",
@@ -375,6 +395,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="exit 3 when the feed has been empty for output.empty_alert_runs days in a row (default: warn only)",
     )
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("due", help="print true if today's run has not happened yet (for schedulers that ask more than once)")
+    p.add_argument("-c", "--config", default="radar.toml")
+    p.add_argument("--after", type=time.fromisoformat, default=time(5, 0), metavar="HH:MM",
+                   help="UTC time a new day's papers are out; an earlier run belongs to the day before (default 05:00)")
+    p.add_argument("--now", help=argparse.SUPPRESS)
+    p.add_argument("--base-dir", help="resolve data_dir against this directory instead of the config's own")
+    p.add_argument("--data-dir", help="read the audit trail in this folder instead of output.data_dir")
+    p.set_defaults(func=cmd_due)
 
     p = sub.add_parser("screen", help="title/abstract screening for a systematic review")
     p.add_argument("-c", "--config", default="review.toml")
@@ -429,6 +458,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-c", "--config", default="radar.toml")
     p.add_argument("--repo", help='owner/name (defaults to output.feedback_repo)')
     p.add_argument("--no-close", action="store_true", help="leave the issues open")
+    p.add_argument("--data-dir", help="write labels.jsonl to this folder instead of output.data_dir")
     p.set_defaults(func=cmd_harvest)
 
     p = sub.add_parser("rebuild", help="regenerate the site from data/ without calling Jev")
@@ -464,7 +494,7 @@ def main(argv: list[str] | None = None) -> int:
         load_dotenv(Path(config_path).resolve().parent / ".env")
     try:
         return args.func(args)
-    except (ConfigError, JevError) as error:
+    except (ConfigError, JevError, StoreError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 

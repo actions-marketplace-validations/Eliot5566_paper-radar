@@ -5,6 +5,7 @@ Regression test for the 0.1.1-0.1.3 releases shipping with
 printed 0.1.0 while pip reported 0.1.3.
 """
 
+import json
 import tomllib
 from pathlib import Path
 
@@ -18,3 +19,10 @@ def test_version_matches_pyproject():
         )
     )
     assert __version__ == pyproject["project"]["version"]
+
+
+def test_registry_and_plugin_manifests_carry_the_same_version():
+    root = Path(__file__).resolve().parents[1]
+    server = json.loads((root / "server.json").read_text(encoding="utf-8"))
+    plugin = json.loads((root / "plugins/paper-radar/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    assert {server["version"], plugin["version"], *(p["version"] for p in server["packages"])} == {__version__}

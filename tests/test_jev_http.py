@@ -88,6 +88,11 @@ def test_request_shape_and_parse(server_factory):
     assert result.input_tokens == 612 and result.model == "jev-1.13.0" and result.cost is None
 
 
+def test_missing_key_points_at_the_key_that_is_there():
+    with pytest.raises(JevError, match='backend = "openrouter"'):
+        make_backend(JevSettings(backend="typesafe"), env={"OPENROUTER_API_KEY": "k"})
+
+
 def test_retries_429_then_succeeds(server_factory):
     server = server_factory([(429, {"retry-after-ms": "10"}, {"error": "slow down"}), (529, {"retry-after": "0.01"}, {}), (200, {}, GOOD)])
     result = _backend(server.url).decide("state", QUESTIONS)

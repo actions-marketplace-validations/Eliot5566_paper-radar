@@ -82,14 +82,21 @@ runs:
         OPENROUTER_API_KEY: ${{ inputs.openrouter-api-key }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        # Inputs reach the script as variables, never pasted into its text, so a value
+        # with quotes or $( ) in it stays a value.
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_BACKEND: ${{ inputs.backend }}
+        INPUT_LIMIT: ${{ inputs.limit }}
+        INPUT_ARGS: ${{ inputs.args }}
       run: |
         set -euo pipefail
-        cmd=(paper-radar "${{ inputs.command }}" -c "${{ inputs.config }}")
-        if [[ -n "${{ inputs.backend }}" ]]; then cmd+=(--backend "${{ inputs.backend }}"); fi
-        if [[ -n "${{ inputs.limit }}" ]]; then cmd+=(--limit "${{ inputs.limit }}"); fi
+        cmd=(paper-radar "$INPUT_COMMAND" -c "$INPUT_CONFIG")
+        if [[ -n "$INPUT_BACKEND" ]]; then cmd+=(--backend "$INPUT_BACKEND"); fi
+        if [[ -n "$INPUT_LIMIT" ]]; then cmd+=(--limit "$INPUT_LIMIT"); fi
         # Inputs are split on whitespace here on purpose: args is a free-form
         # extra-flags string, e.g. '--rejudge --no-notify'.
         # shellcheck disable=SC2086
-        cmd+=(${{ inputs.args }})
-        echo "Running: paper-radar ${{ inputs.command }} -c ${{ inputs.config }}"
+        cmd+=($INPUT_ARGS)
+        echo "Running: paper-radar $INPUT_COMMAND -c $INPUT_CONFIG"
         "${cmd[@]}"

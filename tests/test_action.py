@@ -50,6 +50,11 @@ def test_action_passes_keys_only_as_env_and_never_prints_them():
 
 
 def test_action_supports_both_commands():
-    assert 'paper-radar "${{ inputs.command }}" -c "${{ inputs.config }}"' in ACTION
-    assert '--backend "${{ inputs.backend }}"' in ACTION
-    assert '--limit "${{ inputs.limit }}"' in ACTION
+    assert 'paper-radar "$INPUT_COMMAND" -c "$INPUT_CONFIG"' in ACTION
+    assert '--backend "$INPUT_BACKEND"' in ACTION
+    assert '--limit "$INPUT_LIMIT"' in ACTION
+
+
+def test_action_never_pastes_inputs_into_the_script():
+    script = ACTION.split("set -euo pipefail", 1)[1]
+    assert "${{" not in script

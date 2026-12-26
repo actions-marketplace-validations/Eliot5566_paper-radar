@@ -11,8 +11,8 @@
 # the three is enough to keep an item; the exclusions then veto the retellings.
 #
 # Duplicate folding is on (see [radar] below). On a news feed it is most of the value:
-# one announcement reaches this radar from the lab's own blog, three outlets, Hacker
-# News and two subreddits, and judging all seven costs seven times as much as judging
+# one announcement reaches this radar from the lab's own blog, three outlets and
+# Hacker News, and judging all five costs five times as much as judging
 # one. Folding happens before Jev sees anything.
 #
 # Everything here is public and needs no key. There is no X / Twitter source: X has had no free read API since 2023 and its
@@ -34,48 +34,15 @@ backend = "typesafe"
 model = "jev-1.13.0"
 concurrency = 8
 
-# ── Reddit ──────────────────────────────────────────────────────────────────────
-# Read through each subreddit's public RSS, because the API is closed to new projects:
-# since 2025-11-11 reddit.com/prefs/apps no longer creates apps (new access is a Data
-# Access Request, answered in weeks and not always yes), and since 2026-05-30 anonymous
-# `.json` answers 403 to everyone. Measured here: the `reddit` source failed on all four
-# bundles on every run of 2026-10-02.
+# ── Reddit: gone ────────────────────────────────────────────────────────────────
+# Reddit stopped serving RSS (announced 2026-09-30, effective 2026-11-13); every
+# /r/<sub>/top/.rss has answered 404 here since 2026-11-18. Anonymous `.json` closed on
+# 2026-05-30, and new API access is a Data Access Request, not always granted. The four
+# bundles this radar read are therefore removed, not commented out: there is nothing to
+# switch back on.
 #
-# RSS gives titles and links but no scores, so the floors below are gone; `top` over
-# `t=day` is still Reddit's own ranking, and `limit` takes the head of it instead. The
-# `+` joins subreddits into one feed, ranked together — which is why r/technology stays
-# in a bundle of its own, where its scores cannot drown out r/MachineLearning.
-#
-# Measured 2026-10-02 from GitHub Actions: anonymous RSS works, but is rate-limited per
-# IP. Fetched back to back, the 1st and 3rd feed answered and the 2nd and 4th got 429.
-# Hence `delay`: seconds to wait before each fetch after the first.
-
-[[sources]]
-type = "rss"
-name = "reddit-ai"
-url = "https://www.reddit.com/r/singularity+accelerate+LocalLLaMA+MachineLearning/top/.rss?t=day&limit=40"
-
-[[sources]]
-type = "rss"
-name = "reddit-releases"
-delay = 12
-url = "https://www.reddit.com/r/OpenAI+ClaudeAI+StableDiffusion/top/.rss?t=day&limit=25"
-
-[[sources]]
-type = "rss"
-name = "reddit-industry"
-delay = 12
-url = "https://www.reddit.com/r/artificial+startups+SaaS/top/.rss?t=day&limit=20"
-
-[[sources]]
-type = "rss"
-name = "reddit-tech"
-delay = 12
-url = "https://www.reddit.com/r/technology+programming+hardware/top/.rss?t=day&limit=20"
-
 # With Reddit-approved API credentials (REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET as repo
-# secrets), the `reddit` source gets scores, comment counts and per-bundle floors. Swap
-# a block above for one like this:
+# secrets), the `reddit` source still works, with scores and comment counts:
 #
 # [[sources]]
 # type = "reddit"
@@ -293,6 +260,7 @@ rumour = "A claim attributed to unnamed sources, or a leak"
 opinion = "An argument, prediction, or personal take"
 
 [output]
+feedback_repo = ""         # no voting on a public page; votes belong to your own radar
 site_dir = "site/public/signal"
 data_dir = "data/public/signal"
 site_url = "https://eliot5566.github.io/paper-radar/public/signal/"

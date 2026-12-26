@@ -2,8 +2,12 @@ name: Paper Radar
 
 on:
   schedule:
-    # 06:00 UTC Mon–Fri (14:00 Taipei): leave time for source feed updates.
-    - cron: "0 6 * * 1-5"
+    # From 06:07 UTC Mon–Fri (14:07 Taipei): leave time for source feed updates. GitHub
+    # starts scheduled runs late and sometimes drops them (2026-12: 6 to 19 hours late),
+    # so there are three chances a day. The `gate` job skips the ones that are not needed.
+    - cron: "7 6 * * 1-5"
+    - cron: "37 9 * * 1-5"
+    - cron: "7 13 * * 1-5"
   workflow_dispatch:
     inputs:
       limit:
@@ -27,7 +31,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    steps:
+      # The branch, not the commit that was current when this run was queued: a run that
+      # waited behind another one must see the decisions that one committed.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: due
+        env:
+          SCHEDULED: ${{ github.event_name == 'schedule' }}
+          DATA: ${{ github.repository == 'Eliot5566/paper-radar' && '--data-dir data/mine' || '' }}
+        run: |
+          due=true
+          # No install needed: Paper Radar has no dependencies.
+          [ "$SCHEDULED" = "true" ] && due=$(python -m paper_radar due $DATA)
+          echo "due=$due" | tee -a "$GITHUB_OUTPUT"
+
   radar:
+    needs: gate
+    if: needs.gate.outputs.due == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -38,19 +68,25 @@ jobs:
       REJUDGE: ${{ github.event.inputs.rejudge }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install Paper Radar
+        id: install
         run: pip install .
 
       - name: Collect 👍/👎 feedback left as issues
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         continue-on-error: true
-        run: paper-radar harvest
+        run: |
+          DATA=()
+          [ "$IS_UPSTREAM" = "true" ] && DATA=(--data-dir data/mine)
+          paper-radar harvest "${DATA[@]}"
 
       - name: Read today's papers
         env:
@@ -58,6 +94,10 @@ jobs:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NCBI_API_KEY: ${{ secrets.NCBI_API_KEY }}   # optional: 10 req/s instead of 3
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -70,10 +110,12 @@ jobs:
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: |
           # In this repo the Pages root is the public feed directory, so the personal
-          # radar publishes under /mine/. In a fork there are no public radars, so its
-          # own radar stays at the root, exactly where the README says it will be.
+          # radar publishes under /mine/ and keeps its history in data/mine/. A fork uses
+          # the defaults: its page is at the root, exactly where the README says it will
+          # be, and data/ holds no one else's history. (It used to: a new fork skipped
+          # every paper this repo had already judged, and published this repo's archive.)
           SITE=()
-          [ "$IS_UPSTREAM" = "true" ] && SITE=(--site-dir site/mine)
+          [ "$IS_UPSTREAM" = "true" ] && SITE=(--site-dir site/mine --data-dir data/mine)
           AGAIN=()
           [ "$REJUDGE" = "true" ] && AGAIN=(--rejudge)
           if [[ "$LIMIT" =~ ^[0-9]+$ ]]; then
@@ -86,7 +128,7 @@ jobs:
       # would spend the forker's key on topics they did not choose, and overwrite the
       # landing page with a directory of someone else's feeds.
       - name: Public radars
-        if: github.repository == 'Eliot5566/paper-radar'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && github.repository == 'Eliot5566/paper-radar' }}
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -145,7 +187,10 @@ jobs:
         if: github.repository == 'Eliot5566/paper-radar'
         run: python -c "import shutil; shutil.copytree('showcase', 'site/try', dirs_exist_ok=True)"
 
+      # Even when a step above failed or timed out: the decisions are paid for, and
+      # posts.jsonl is what stops the next run from posting the same thing again.
       - name: Commit audit trail
+        if: ${{ always() && steps.install.outcome == 'success' }}
         run: |
           git config user.name "paper-radar[bot]"
           git config user.email "paper-radar[bot]@users.noreply.github.com"

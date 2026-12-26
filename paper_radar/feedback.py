@@ -4,6 +4,9 @@ Every paper on the page carries two links that open a pre-filled issue titled
 `radar-label: <paper id> yes|no`. This module folds those issues into
 `data/labels.jsonl` (what `paper-radar calibrate` reads) and closes them, so one
 click in the browser becomes a labelled example without any other infrastructure.
+
+Anyone can open an issue on a public repo, and labels set your thresholds, so only issues
+from the repo's owner, members and collaborators count. Others are left open, untouched.
 """
 
 from __future__ import annotations
@@ -24,11 +27,16 @@ API = "https://api.github.com"
 REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 
+# GitHub's author_association values for people the owner has let in.
+TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
 @dataclass
 class HarvestResult:
     recorded: int = 0
     closed: int = 0
     ignored: int = 0
+    strangers: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -85,6 +93,9 @@ def harvest(
         match = TITLE_RE.match(str(issue.get("title", "")).strip())
         if not match:
             result.ignored += 1
+            continue
+        if issue.get("author_association") not in TRUSTED:
+            result.strangers += 1
             continue
         paper_id = normalize_paper_id(match.group(1))
         relevant = match.group(2).lower() == "yes"

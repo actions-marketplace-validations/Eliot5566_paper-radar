@@ -7,12 +7,12 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, time as clock, timedelta, timezone
 from typing import Any, Callable
 
+from .backends.base import Backend, JevError
 from .cluster import fold
 from .config import Config
-from .jev import Backend, JevError
 from .models import Paper
 from .notify import send_all
 from .questions import build_questions, build_screening_questions
@@ -39,6 +39,7 @@ class RunResult:
     cost: float | None
     billing: dict[str, Any] = field(default_factory=dict)
     alert: str = ""
+    source_alerts: list[str] = field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
         return {b: sum(1 for d in self.decisions if d.band == b) for b in ("must_read", "maybe", "skip", "excluded")}
@@ -113,6 +114,7 @@ def judge_all(
             if decision is not None:
                 decisions.append(decision)
         if fatal:
+            fatal[0].partial = decisions
             raise fatal[0]
         return decisions, failures
 
@@ -127,26 +129,39 @@ def judge_all(
             if done % 250 == 0:
                 log(f"  … {done}/{len(papers)} judged")
     if fatal:
+        fatal[0].partial = decisions
         raise fatal[0]
     return decisions, failures
 
 
-def _judge_with_audit(backend, papers, questions, config, store, day, log, verdict=None):
-    """Persist usage even if a fatal error stops the run before decisions exist."""
+def _judge_with_audit(backend, papers, questions, config, store, day, log, verdict=None, save=None):
+    """Judge, and keep what was paid for even if a fatal error (out of credit, a revoked
+    key) stops the run part-way: the usage always, and through `save` the decisions already
+    made, so the next run judges only the rest."""
     records: list[dict[str, Any]] = []
     try:
         decisions, failures = judge_all(backend, papers, questions, config, log, verdict, usage=records)
+    except JevError as error:
+        if save is not None and error.partial:
+            save(day, error.partial)
+            log(f"  ! stopped early; kept the {len(error.partial)} already judged, the rest wait for the next run")
+        raise
     finally:
         billing = summarize_usage(records, config.jev)
-        store.root.mkdir(parents=True, exist_ok=True)
-        with (store.root / "usage.jsonl").open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"day": day, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                                     "backend": backend.name, "model": backend.model, **billing}, allow_nan=False) + "\n")
+        store.append_usage({"day": day, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                            "backend": backend.name, "model": backend.model, **billing})
     return decisions, failures, billing
 
 
 def _cost_text(cost):
     return f"≈${cost:.4f}" if cost is not None else "cost unknown (see data/usage.jsonl)"
+
+
+def _last_run_per_day(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Newest day first. A re-run replaces the day's earlier runs, so neither a repeated
+    broken day nor a source that recovered in the afternoon is counted twice."""
+    last = {str(r["day"]): r for r in runs if r.get("day")}
+    return [last[day] for day in sorted(last, reverse=True)]
 
 
 def empty_streak(runs: list[dict[str, Any]]) -> int:
@@ -156,13 +171,8 @@ def empty_streak(runs: list[dict[str, Any]]) -> int:
     streak, and a day where a source raised an error is not counted: that day already
     says which source failed. Any day that fetched something ends the streak.
     """
-    last: dict[str, dict[str, Any]] = {}
-    for r in runs:
-        if r.get("day"):
-            last[str(r["day"])] = r
     streak = 0
-    for day in sorted(last, reverse=True):
-        r = last[day]
+    for r in _last_run_per_day(runs):
         if int(r.get("fetched") or 0) > 0 or r.get("source_failures"):
             break
         streak += 1
@@ -179,6 +189,44 @@ def empty_alert(config: Config, runs: list[dict[str, Any]]) -> str:
         f"No papers fetched on {streak} run days in a row, and no source reported an error. "
         "A feed that moved or changed format looks like this; check the source URLs in your config."
     )
+
+
+def source_alerts(config: Config, runs: list[dict[str, Any]]) -> list[str]:
+    """One warning per source that failed on each of the last `output.source_alert_runs` days."""
+    need = config.output.source_alert_runs
+    days = _last_run_per_day(runs)
+    if not need or not days:
+        return []
+    alerts = []
+    for failure in days[0].get("source_failures") or []:
+        name = failure.get("source")
+        streak = 0
+        for r in days:
+            if not any(f.get("source") == name for f in r.get("source_failures") or []):
+                break
+            streak += 1
+        if streak >= need:
+            alerts.append(
+                f"{name} has failed on {streak} run days in a row ({failure.get('error') or 'no detail'}). "
+                "Fix or remove it in your config."
+            )
+    return alerts
+
+
+def is_due(runs: list[dict[str, Any]], now: datetime, after: clock) -> bool:
+    """Has no run fetched papers since `after` (UTC) last passed?
+
+    The boundary is a time and not midnight because a late run can land after midnight:
+    one that starts at 01:00 reads the previous day's announcements, and must not stand in
+    for the run that reads today's. A run that fetched nothing does not count either, so a
+    feed that was late gets another look.
+    """
+    now = now.astimezone(timezone.utc)
+    boundary = datetime.combine(now.date(), after, tzinfo=timezone.utc)
+    if now < boundary:
+        boundary -= timedelta(days=1)
+    since = boundary.strftime("%Y-%m-%dT%H:%M:%SZ")  # the format of `at`, which sorts as text
+    return not any(str(r.get("at") or "") >= since and int(r.get("fetched") or 0) > 0 for r in runs)
 
 
 def _record_run(
@@ -202,11 +250,29 @@ def _record_run(
             **result.counts(),
             "input_tokens": result.tokens,
             "cost_usd": round(result.cost, 6) if result.cost is not None else None,
-            "billing": result.billing,
+            # Totals only. The per-request entries are in usage.jsonl, once.
+            "billing": {k: v for k, v in result.billing.items() if k != "responses"},
             "seconds": round(result.seconds, 1),
             **({"alert": alert} if alert else {}),
         }
     )
+
+
+def _log_source_alerts(config: Config, store: Store, log: Log) -> list[str]:
+    alerts = source_alerts(config, store.load_runs())
+    for alert in alerts:
+        log(f"  ! {alert}")
+    return alerts
+
+
+def _collect(config: Config, today: date, getter: Getter | None, log: Log) -> tuple[list[Paper], list[dict[str, str]]]:
+    """Fetch every source; returns the papers and which sources failed."""
+    failures: list[dict[str, str]] = []
+    kwargs = {} if getter is None else {"getter": getter}
+    papers = collect(
+        config.sources, today=today, base_dir=config.base_dir, log=log, failures=failures, **kwargs
+    )
+    return papers, failures
 
 
 def rebuild_site(config: Config, store: Store, *, mock: bool = False) -> list[str]:
@@ -298,16 +364,7 @@ def run(
         # Earlier days still do: an item judged yesterday should not come back.
         log(f"Re-judging {day}: previous decisions for that day have been discarded")
     log(f"Collecting papers for {day}")
-    source_failures: list[dict[str, str]] = []
-    kwargs: dict[str, Any] = {
-        "today": today,
-        "base_dir": config.base_dir,
-        "log": log,
-        "failures": source_failures,
-    }
-    if getter is not None:
-        kwargs["getter"] = getter
-    papers = collect(config.sources, **kwargs)
+    papers, source_failures = _collect(config, today, getter, log)
     fetched = len(papers)
     seen = store.seen_ids(today, config.output.dedupe_days)
     quarantined = store.quarantined_ids(today)
@@ -342,11 +399,14 @@ def run(
                 if quiet.alert:
                     log(f"  ! {quiet.alert}")
             _record_run(store, quiet, backend, source_failures, quiet.alert)
+            quiet.source_alerts = _log_source_alerts(config, store, log)
             rebuild_site(config, store)
         return quiet
 
     log(f"Asking {backend.name} ({backend.model}) about {len(fresh)} papers")
-    decisions, failures, billing = _judge_with_audit(backend, fresh, questions, config, store, day, log)
+    decisions, failures, billing = _judge_with_audit(
+        backend, fresh, questions, config, store, day, log, save=store.write_decisions
+    )
     for paper, reason in failures[:5]:
         log(f"  ! {paper.id}: {reason}")
     if failures:
@@ -365,9 +425,10 @@ def run(
     cost = billing["cost_usd"]
     result = RunResult(day, fetched, len(decisions), len(failures), decisions, seconds, tokens, cost, billing)
     _record_run(store, result, backend, source_failures)
+    result.source_alerts = _log_source_alerts(config, store, log)
     rebuild_site(config, store)
     if notify:
-        sent = send_all(config, day, decisions, env=env, log=log)
+        sent = send_all(config, day, decisions, env=env, log=log, warnings=result.source_alerts)
         if sent:
             log(f"Sent digest via {', '.join(sent)}")
     c = result.counts()
@@ -414,16 +475,7 @@ def run_screening(
     started = time.monotonic()
 
     log(f"Collecting records for {day}")
-    source_failures: list[dict[str, str]] = []
-    kwargs: dict[str, Any] = {
-        "today": today,
-        "base_dir": config.base_dir,
-        "log": log,
-        "failures": source_failures,
-    }
-    if getter is not None:
-        kwargs["getter"] = getter
-    papers = collect(config.sources, **kwargs)
+    papers, source_failures = _collect(config, today, getter, log)
     fetched = len(papers)
     if source_failures:
         # In a review this is not a cosmetic problem: PRISMA's "records identified"
@@ -453,7 +505,9 @@ def run_screening(
     billing = summarize_usage([], config.jev)
     if judgeable:
         log(f"Screening {len(judgeable)} records with {backend.name} ({backend.model})")
-        decisions, failures, billing = _judge_with_audit(backend, judgeable, questions, config, store, day, log, screen)
+        decisions, failures, billing = _judge_with_audit(
+            backend, judgeable, questions, config, store, day, log, screen, save=store.write_screening
+        )
     for paper in unjudgeable:
         decisions.append(ScreenDecision(paper=paper, verdict=MANUAL, eligibility=0.0, model=backend.model))
     for paper, reason in failures[:5]:

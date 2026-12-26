@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -34,7 +35,7 @@ def http_get(url: str, *, timeout: float = 60.0, retries: int = 3, headers: dict
                 # long as the server says, or long enough for a per-minute window to roll.
                 time.sleep(_retry_after(error) or min(15 * 2**attempt, 60))
                 continue
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError) as error:
             last_error = error
         if attempt < retries:
             time.sleep(min(2**attempt, 20))

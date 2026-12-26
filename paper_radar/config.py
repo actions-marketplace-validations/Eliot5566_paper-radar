@@ -142,12 +142,18 @@ class Output:
     site_url: str = ""
     near_misses: int = 15
     dedupe_days: int = 14
-    feedback_repo: str = ""  # "owner/name": adds 👍/👎 links that open a pre-filled issue
+    # "owner/name" adds 👍/👎 links that open a pre-filled issue. Unset means the repo the
+    # run belongs to, in GitHub Actions; "" means no voting on this page, anywhere.
+    feedback_repo: str | None = None
     tagline: str = ""        # replaces the one-line subtitle under the date
     # Warn when this many runs in a row, on different days, fetched nothing at all and
     # no source reported an error: a feed that changed shape looks exactly like a quiet
     # day otherwise. 3 rides out arXiv's one- and two-day holiday gaps. 0 turns it off.
     empty_alert_runs: int = 3
+    # Warn when one source has raised an error on this many run days in a row. The page
+    # says so every day, but a line that is always there stops being read: Reddit closed
+    # its RSS in 2026-11 and four dead sources went unnoticed for five weeks. 0 = off.
+    source_alert_runs: int = 3
     weekly_top: int = 10     # papers on each weekly picks page (week-YYYY-Www.html, weekly.html)
 
 
@@ -353,6 +359,8 @@ def validate(config: Config) -> None:
         raise ConfigError("output.weekly_top must be >= 1")
     if config.output.empty_alert_runs < 0:
         raise ConfigError("output.empty_alert_runs must be >= 0 (0 turns the empty-feed warning off)")
+    if config.output.source_alert_runs < 0:
+        raise ConfigError("output.source_alert_runs must be >= 0 (0 turns the dead-source warning off)")
     if config.output.feedback_repo and not re.match(r"^[\w.-]+/[\w.-]+$", config.output.feedback_repo):
         raise ConfigError('output.feedback_repo must look like "owner/name"')
     if isinstance(config.jev.price_per_mtok, bool) or not isinstance(config.jev.price_per_mtok, (int, float)) or not 0 <= config.jev.price_per_mtok < float("inf"):

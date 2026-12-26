@@ -32,7 +32,7 @@ from typing import Any, Callable
 from .config import Config
 from .http import post_json
 from .scoring import Decision, rank
-from .store import Store
+from .store import Store, append_jsonl, read_jsonl
 
 LIMITS = {"bluesky": 300, "mastodon": 500}
 
@@ -173,17 +173,7 @@ def post_mastodon(text: str, env: dict[str, str], poster: Callable[..., Any] = p
 
 
 def _already_posted(store: Store, day: str) -> set[str]:
-    path = store.root / "posts.jsonl"
-    if not path.exists():
-        return set()
-    done = set()
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            if line.strip():
-                record = json.loads(line)
-                if record.get("day") == day:
-                    done.add(record.get("network", ""))
-    return done
+    return {r.get("network", "") for r in read_jsonl(store.posts_path) if r.get("day") == day}
 
 
 def post_day(
@@ -251,10 +241,8 @@ def post_day(
         except Exception as error:  # a social post must never fail the radar
             log(f"  ! {network} post failed: {error}")
             continue
-        store.root.mkdir(parents=True, exist_ok=True)
-        with (store.root / "posts.jsonl").open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"day": key, "network": network, "ref": ref,
-                                     "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}) + "\n")
+        append_jsonl(store.posts_path, [{"day": key, "network": network, "ref": ref,
+                                         "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}])
         log(f"{network}: posted {config.title} for {what} {ref}")
         sent.append(network)
     return sent

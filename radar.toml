@@ -80,6 +80,7 @@ site_url = ""              # e.g. "https://<you>.github.io/paper-radar" (used in
 feed_days = 7
 near_misses = 15
 empty_alert_runs = 3       # warn after this many run days in a row fetch nothing (0 = off)
+source_alert_runs = 3      # warn after one source fails this many run days in a row (0 = off)
 weekly_top = 10            # papers on each weekly picks page (weekly.html, weekly.xml)
 
 # Optional "System 2" step: a generative model writes one-sentence TL;DRs for the top papers

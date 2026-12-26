@@ -4,6 +4,8 @@
 * `decisions/<day>.rest.jsonl.gz`  compact records for everything else (keeps git small)
 * `screening/<day>.jsonl`          every screened record, kept in full (see below)
 * `runs.jsonl`                     one line per run: counts, tokens, cost, model, time
+* `usage.jsonl`                    one line per judging batch, with every request it made
+* `posts.jsonl`                    what was posted where, so a re-run never posts twice
 * `labels.jsonl`                   your yes/no feedback, used by `paper-radar calibrate`
 * `quarantine.jsonl`               papers that failed repeatedly: id, failure count,
                                   first/last failed day, last reason, quarantined_until
@@ -35,20 +37,53 @@ QUARANTINE_AFTER = 3
 QUARANTINE_DAYS = 30
 
 
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    """Every record in a .jsonl or .jsonl.gz file; an absent file is an empty one.
+
+    A line that does not parse names its file and line number: a bad merge in data/ should
+    not surface as a bare JSON error with 70 files to search.
+    """
+    if not path.exists():
+        return []
+    opener = gzip.open if path.suffix == ".gz" else open
+    records: list[dict[str, Any]] = []
+    with opener(path, "rt", encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
+            if line.strip():
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError as error:
+                    raise StoreError(f"{path}, line {number}: not valid JSON ({error})") from None
+    return records
+
+
+def append_jsonl(path: Path, records: Iterable[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "at", encoding="utf-8") as handle:
+        handle.writelines(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n" for r in records)
+
+
+class StoreError(RuntimeError):
+    """A file in the audit trail cannot be read."""
+
+
 class Store:
     def __init__(self, data_dir: Path):
         self.root = data_dir
         self.decisions_dir = data_dir / "decisions"
         self.screening_dir = data_dir / "screening"
         self.runs_path = data_dir / "runs.jsonl"
+        self.usage_path = data_dir / "usage.jsonl"
+        self.posts_path = data_dir / "posts.jsonl"
         self.labels_path = data_dir / "labels.jsonl"
         self.quarantine_path = data_dir / "quarantine.jsonl"
 
+    def append_usage(self, record: dict[str, Any]) -> None:
+        append_jsonl(self.usage_path, [record])
+
     def load_usage(self) -> list[dict[str, Any]]:
-        path = self.root / "usage.jsonl"
-        if not path.exists():
-            return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return read_jsonl(self.usage_path)
 
     # ------------------------------------------------------------------ decisions
     def _full(self, day: str) -> Path:
@@ -58,27 +93,16 @@ class Store:
         return self.decisions_dir / f"{day}.rest.jsonl.gz"
 
     def write_decisions(self, day: str, decisions: Iterable[Decision]) -> None:
-        self.decisions_dir.mkdir(parents=True, exist_ok=True)
-        shown = [d for d in decisions if d.band in SHOWN_BANDS]
-        rest = [d for d in decisions if d.band not in SHOWN_BANDS]
+        decisions = list(decisions)
+        shown = [d.to_dict(full=True) for d in decisions if d.band in SHOWN_BANDS]
+        rest = [d.to_dict(full=False) for d in decisions if d.band not in SHOWN_BANDS]
         if shown:
-            with self._full(day).open("a", encoding="utf-8") as handle:
-                for d in shown:
-                    handle.write(json.dumps(d.to_dict(full=True), ensure_ascii=False) + "\n")
+            append_jsonl(self._full(day), shown)
         if rest:
-            with gzip.open(self._rest(day), "at", encoding="utf-8") as handle:
-                for d in rest:
-                    handle.write(json.dumps(d.to_dict(full=False), ensure_ascii=False) + "\n")
+            append_jsonl(self._rest(day), rest)
 
     def load_decisions(self, day: str) -> list[Decision]:
-        records: list[dict[str, Any]] = []
-        if self._full(day).exists():
-            with self._full(day).open(encoding="utf-8") as handle:
-                records.extend(json.loads(line) for line in handle if line.strip())
-        if self._rest(day).exists():
-            with gzip.open(self._rest(day), "rt", encoding="utf-8") as handle:
-                records.extend(json.loads(line) for line in handle if line.strip())
-        return [Decision.from_dict(r) for r in records]
+        return [Decision.from_dict(r) for r in [*read_jsonl(self._full(day)), *read_jsonl(self._rest(day))]]
 
     def days(self) -> list[str]:
         if not self.decisions_dir.exists():
@@ -119,14 +143,7 @@ class Store:
 
     def load_quarantine(self) -> dict[str, dict[str, Any]]:
         """Papers that failed repeatedly: {id: {failures, first_failed, last_failed, last_reason, quarantined_until}}."""
-        records: dict[str, dict[str, Any]] = {}
-        if self.quarantine_path.exists():
-            with self.quarantine_path.open(encoding="utf-8") as handle:
-                for line in handle:
-                    if line.strip():
-                        record = json.loads(line)
-                        records[str(record["id"])] = record
-        return records
+        return {str(r["id"]): r for r in read_jsonl(self.quarantine_path)}
 
     def _write_quarantine(self, records: dict[str, dict[str, Any]]) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -168,15 +185,10 @@ class Store:
 
     # ----------------------------------------------------------------------- runs
     def append_run(self, summary: dict[str, Any]) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        with self.runs_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(summary, ensure_ascii=False) + "\n")
+        append_jsonl(self.runs_path, [summary])
 
     def load_runs(self) -> list[dict[str, Any]]:
-        if not self.runs_path.exists():
-            return []
-        with self.runs_path.open(encoding="utf-8") as handle:
-            return [json.loads(line) for line in handle if line.strip()]
+        return read_jsonl(self.runs_path)
 
     # ------------------------------------------------------------------ screening
     def _screening(self, day: str) -> Path:
@@ -184,17 +196,10 @@ class Store:
 
     def write_screening(self, day: str, decisions: Iterable[Any]) -> None:
         """Every screened record is kept in full — a review has to account for all of them."""
-        self.screening_dir.mkdir(parents=True, exist_ok=True)
-        with self._screening(day).open("a", encoding="utf-8") as handle:
-            for decision in decisions:
-                handle.write(json.dumps(decision.to_dict(), ensure_ascii=False) + "\n")
+        append_jsonl(self._screening(day), (d.to_dict() for d in decisions))
 
     def load_screening(self, day: str) -> list[dict[str, Any]]:
-        path = self._screening(day)
-        if not path.exists():
-            return []
-        with path.open(encoding="utf-8") as handle:
-            return [json.loads(line) for line in handle if line.strip()]
+        return read_jsonl(self._screening(day))
 
     def screening_days(self) -> list[str]:
         if not self.screening_dir.exists():
@@ -238,19 +243,10 @@ class Store:
 
     # --------------------------------------------------------------------- labels
     def add_label(self, paper_id: str, relevant: bool, when: str) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        with self.labels_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"id": paper_id, "relevant": relevant, "at": when}) + "\n")
+        append_jsonl(self.labels_path, [{"id": paper_id, "relevant": relevant, "at": when}])
 
     def load_labels(self) -> dict[str, bool]:
-        labels: dict[str, bool] = {}
-        if self.labels_path.exists():
-            with self.labels_path.open(encoding="utf-8") as handle:
-                for line in handle:
-                    if line.strip():
-                        record = json.loads(line)
-                        labels[record["id"]] = bool(record["relevant"])
-        return labels
+        return {r["id"]: bool(r["relevant"]) for r in read_jsonl(self.labels_path)}
 
     def relevance_index(self) -> dict[str, float]:
         index: dict[str, float] = {}

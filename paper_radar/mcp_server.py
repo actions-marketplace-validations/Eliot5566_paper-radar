@@ -44,7 +44,7 @@ RADARS: dict[str, dict[str, str]] = {
     "robotics": {"title": "Robot Learning Radar", "reads": "arXiv cs.RO"},
     "neuro": {"title": "Neuroscience Radar", "reads": "bioRxiv neuroscience and q-bio.NC"},
     "clinical": {"title": "Clinical AI Radar", "reads": "PubMed: models evaluated on patients"},
-    "signal": {"title": "Signal Radar", "reads": "tech news, Reddit and Bluesky, retellings removed"},
+    "signal": {"title": "Signal Radar", "reads": "tech news and Bluesky, retellings removed"},
 }
 
 INSTRUCTIONS = (

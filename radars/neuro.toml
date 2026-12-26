@@ -55,6 +55,7 @@ paper_type = true
 code_release = false
 
 [output]
+feedback_repo = ""         # no voting on a public page; votes belong to your own radar
 site_dir = "site/public/neuro"
 data_dir = "data/public/neuro"
 site_url = "https://eliot5566.github.io/paper-radar/public/neuro/"

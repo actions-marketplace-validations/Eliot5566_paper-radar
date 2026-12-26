@@ -18,9 +18,8 @@ weeks and not always favourably. Since 2026-05-30 unauthenticated `.json` reques
 return 403 to everyone. So this source works only with credentials Reddit has already
 approved: set REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET and it uses the OAuth host.
 
-Without them, a subreddit's public RSS (`/r/<sub>/top/.rss?t=day`) is a plain Atom feed
-and can be read with the ordinary `rss` source — no scores or comment counts, but the
-`top` ranking is still Reddit's. See radars/signal.toml.
+There is no way in without them. The public RSS feeds (`/r/<sub>/top/.rss`) that used to
+be the fallback were shut down on 2026-11-13 and answer 404.
 """
 
 from __future__ import annotations
@@ -88,7 +87,7 @@ def fetch_reddit(
                         f"reddit returned {error.code} for r/{sub}. Unauthenticated JSON has been "
                         "closed since 2026-05-30 and new API access needs Reddit's approval. Set "
                         "REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET if you have approved "
-                        "credentials, or read the subreddit's /top/.rss feed with the rss source."
+                        "credentials; Reddit's RSS feeds, the old alternative, closed on 2026-11-13."
                     ) from error
                 raise
 

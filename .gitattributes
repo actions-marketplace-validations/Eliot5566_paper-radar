@@ -1,0 +1,3 @@
+# Left out of source archives: `uses: Eliot5566/paper-radar@...` downloads one on every
+# run, and the audit trail is most of the repository.
+/data export-ignore

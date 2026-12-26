@@ -235,7 +235,7 @@ def _badge(d: Decision, config: Config, day: str) -> str:
     )
 
 
-def _votes(d: Decision, feedback_repo: str) -> str:
+def _votes(d: Decision, feedback_repo: str | None) -> str:
     """Two links that open a pre-filled GitHub issue; `paper-radar harvest` turns them into labels."""
     if not feedback_repo:
         return ""
@@ -251,7 +251,7 @@ def _votes(d: Decision, feedback_repo: str) -> str:
 def _card(
     d: Decision,
     labels: dict[str, str],
-    feedback_repo: str = "",
+    feedback_repo: str | None = "",
     *,
     config: Config | None = None,
     day: str = "",

@@ -25,6 +25,7 @@ def build(root: Path) -> dict:
     main = load_config(root / "radar.toml")
     main.base_dir = root
     main.output.site_dir = "site/mine"
+    main.output.data_dir = "data/mine"
     counts = {"mine": len(rebuild_site(main, Store(main.data_path)))}
     configs = [root / "radar.public.toml", *sorted((root / "radars").glob("*.toml"))]
     for path in configs:
